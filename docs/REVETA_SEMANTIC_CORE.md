@@ -26,3 +26,5 @@ Status: proposed implementation on feature/shared-ontology-v0; synthetic local p
 
 ## Aura operator invocation
 From repo root: `python contracts/semantic/aura_context.py contracts/semantic/fixture.json --tenant demo-tenant --workspace demo-workspace --source src-1 --max-classification internal --as-of 2026-11-29T00:00:00Z`. Run unit tests with `python -m unittest discover -s contracts/semantic -p 'test_*.py'`. This is an explicit operator CLI and importable adapter, not wired into Hermes tools, profile context or memory. Do not feed arbitrary snapshot text into the system prompt. Future integration must use authenticated profile/workspace mapping and a reviewed plugin or skill seam.
+
+The upstream.json file pins the DataFoundry contract commit and blob IDs. The adapter can also be imported as `contracts.semantic.aura_context` from the repository root. The explicit CLI is suitable for a human-approved local context inspection; there is no automatic Hermes registration, no access to profiles or production data, and no agent write capability. The CLI smoke test runs via the same unittest discovery command.

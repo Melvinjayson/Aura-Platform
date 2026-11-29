@@ -1,7 +1,10 @@
 """Aura's explicit local, read-only semantic context boundary."""
 import argparse
 import json
-from semantic_core import load, scoped_view
+if __package__:
+    from .semantic_core import load, scoped_view
+else:
+    from semantic_core import load, scoped_view
 
 
 def context(path, *, tenant_id, workspace_id, approved_sources, max_classification, as_of):
