@@ -241,3 +241,7 @@ for activation, daily use, dependency changes, and leaving the environment.
 MIT — see [LICENSE](LICENSE).
 
 Built by [Nous Research](https://nousresearch.com).
+
+
+## Reveta shared semantic core (experimental branch)
+See [integration notes](docs/REVETA_SEMANTIC_CORE.md) for the synthetic local contract and review gates. No production connection is enabled.

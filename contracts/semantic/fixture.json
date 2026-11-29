@@ -1,0 +1,271 @@
+{
+  "version": "reveta.semantic/0.1.0",
+  "mode": "synthetic",
+  "tenantId": "demo-tenant",
+  "workspaceId": "demo-workspace",
+  "entities": [
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "src-1",
+      "type": "Source",
+      "label": "Synthetic planning sheet",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "objective-1",
+      "type": "Objective",
+      "label": "Deliver agreed client commitments",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "capacity-1",
+      "type": "Capacity",
+      "label": "Available team capacity",
+      "content": "80 hours of available team capacity",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "evidence-1",
+      "type": "Evidence",
+      "label": "Capacity observation",
+      "content": "Synthetic planning sheet reports 80 available hours",
+      "status": "observed",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "insight-1",
+      "type": "Insight",
+      "label": "Capacity trade-off",
+      "content": "Allocate capacity to priority work",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "artifact-1",
+      "type": "Artifact",
+      "label": "Capacity summary",
+      "content": "Synthetic derived summary",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "decision-1",
+      "type": "Decision",
+      "label": "Weekly allocation decision",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "alternative-1",
+      "type": "Alternative",
+      "label": "Prioritise client delivery",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "outcome-1",
+      "type": "Outcome",
+      "label": "Delivery completion",
+      "content": "Synthetic outcome; not customer evidence",
+      "status": "simulated",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "metric-1",
+      "type": "Metric",
+      "label": "Commitments completed",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "learning-1",
+      "type": "LearningProposal",
+      "label": "Review allocation rule",
+      "content": "",
+      "status": "asserted",
+      "licence": "L-02",
+      "frame": "Synthetic capacity allocation pilot"
+    }
+  ],
+  "relationships": [
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r1",
+      "type": "PURSUES",
+      "from": "decision-1",
+      "to": "objective-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r2",
+      "type": "ALLOCATES",
+      "from": "decision-1",
+      "to": "capacity-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r3",
+      "type": "SUPPORTS",
+      "from": "evidence-1",
+      "to": "decision-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r4",
+      "type": "DERIVES_FROM",
+      "from": "artifact-1",
+      "to": "insight-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r5",
+      "type": "EVALUATES",
+      "from": "decision-1",
+      "to": "alternative-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r6",
+      "type": "RESULTS_IN",
+      "from": "decision-1",
+      "to": "outcome-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r7",
+      "type": "MEASURED_BY",
+      "from": "outcome-1",
+      "to": "metric-1"
+    },
+    {
+      "classification": "internal",
+      "observedAt": "2026-11-01T00:00:00Z",
+      "recordedAt": "2026-11-02T00:00:00Z",
+      "sourceIds": [
+        "src-1"
+      ],
+      "id": "r8",
+      "type": "INFORMS",
+      "from": "outcome-1",
+      "to": "learning-1"
+    }
+  ]
+}

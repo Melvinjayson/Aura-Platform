@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reveta.org/contracts/semantic/0.1.0/snapshot.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "mode",
+    "tenantId",
+    "workspaceId",
+    "entities",
+    "relationships"
+  ],
+  "properties": {
+    "version": {
+      "const": "reveta.semantic/0.1.0"
+    },
+    "mode": {
+      "const": "synthetic"
+    },
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "entities": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sourceIds",
+          "classification",
+          "observedAt",
+          "recordedAt",
+          "type",
+          "label",
+          "content",
+          "status",
+          "licence",
+          "frame"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "sourceIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            }
+          },
+          "classification": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "type": {
+            "enum": [
+              "Person",
+              "Agent",
+              "Organisation",
+              "Role",
+              "Team",
+              "Project",
+              "Task",
+              "Process",
+              "Commitment",
+              "Objective",
+              "Requirement",
+              "Preference",
+              "Resource",
+              "Asset",
+              "Capacity",
+              "Capability",
+              "Concept",
+              "Source",
+              "Claim",
+              "Evidence",
+              "Insight",
+              "Artifact",
+              "Derivative",
+              "Dataset",
+              "Observation",
+              "Decision",
+              "Alternative",
+              "Constraint",
+              "Scenario",
+              "Simulation",
+              "Assumption",
+              "Forecast",
+              "Outcome",
+              "Metric",
+              "Policy",
+              "Permission",
+              "Approval",
+              "Obligation",
+              "LearningProposal",
+              "Lesson",
+              "Location",
+              "SpatialEntity",
+              "License",
+              "Frame"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "status": {
+            "enum": [
+              "asserted",
+              "observed",
+              "inferred",
+              "simulated",
+              "disputed",
+              "unknown"
+            ]
+          },
+          "licence": {
+            "enum": [
+              "L-01",
+              "L-02",
+              "L-03",
+              "L-04",
+              "L-05"
+            ]
+          },
+          "frame": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "maxItems": 30000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sourceIds",
+          "classification",
+          "observedAt",
+          "recordedAt",
+          "type",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "sourceIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            }
+          },
+          "classification": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "type": {
+            "enum": [
+              "SUPPORTS",
+              "CONTRADICTS",
+              "DERIVES_FROM",
+              "PURSUES",
+              "EVALUATES",
+              "APPROVED_BY",
+              "RESULTS_IN",
+              "MEASURED_BY",
+              "INFORMS",
+              "PROPOSES",
+              "GOVERNED_BY",
+              "CREATED_BY",
+              "LICENSED_AS",
+              "FRAMED_BY",
+              "HAS_CONTEXT",
+              "DEPENDS_ON",
+              "ALLOCATES",
+              "LOCATED_AT"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          }
+        }
+      }
+    }
+  }
+}

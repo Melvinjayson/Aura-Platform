@@ -1,0 +1,272 @@
+{
+  "version": "reveta.semantic/0.1.0",
+  "entityTypes": [
+    "Person",
+    "Agent",
+    "Organisation",
+    "Role",
+    "Team",
+    "Project",
+    "Task",
+    "Process",
+    "Commitment",
+    "Objective",
+    "Requirement",
+    "Preference",
+    "Resource",
+    "Asset",
+    "Capacity",
+    "Capability",
+    "Concept",
+    "Source",
+    "Claim",
+    "Evidence",
+    "Insight",
+    "Artifact",
+    "Derivative",
+    "Dataset",
+    "Observation",
+    "Decision",
+    "Alternative",
+    "Constraint",
+    "Scenario",
+    "Simulation",
+    "Assumption",
+    "Forecast",
+    "Outcome",
+    "Metric",
+    "Policy",
+    "Permission",
+    "Approval",
+    "Obligation",
+    "LearningProposal",
+    "Lesson",
+    "Location",
+    "SpatialEntity",
+    "License",
+    "Frame"
+  ],
+  "classifications": [
+    "public",
+    "internal",
+    "confidential",
+    "restricted"
+  ],
+  "epistemicStatuses": [
+    "asserted",
+    "observed",
+    "inferred",
+    "simulated",
+    "disputed",
+    "unknown"
+  ],
+  "licences": [
+    "L-01",
+    "L-02",
+    "L-03",
+    "L-04",
+    "L-05"
+  ],
+  "relations": {
+    "SUPPORTS": [
+      [
+        "Evidence",
+        "Observation",
+        "Claim",
+        "Insight"
+      ],
+      [
+        "Claim",
+        "Decision",
+        "Alternative",
+        "Assumption"
+      ]
+    ],
+    "CONTRADICTS": [
+      [
+        "Claim",
+        "Evidence",
+        "Observation"
+      ],
+      [
+        "Claim",
+        "Evidence",
+        "Observation"
+      ]
+    ],
+    "DERIVES_FROM": [
+      [
+        "Artifact",
+        "Derivative",
+        "Insight"
+      ],
+      [
+        "Insight",
+        "Artifact",
+        "Derivative"
+      ]
+    ],
+    "PURSUES": [
+      [
+        "Decision",
+        "Project",
+        "Task",
+        "Agent"
+      ],
+      [
+        "Objective"
+      ]
+    ],
+    "EVALUATES": [
+      [
+        "Decision"
+      ],
+      [
+        "Alternative",
+        "Scenario",
+        "Constraint"
+      ]
+    ],
+    "APPROVED_BY": [
+      [
+        "Decision",
+        "LearningProposal"
+      ],
+      [
+        "Approval"
+      ]
+    ],
+    "RESULTS_IN": [
+      [
+        "Decision",
+        "Process"
+      ],
+      [
+        "Outcome"
+      ]
+    ],
+    "MEASURED_BY": [
+      [
+        "Outcome",
+        "Objective",
+        "Observation"
+      ],
+      [
+        "Metric"
+      ]
+    ],
+    "INFORMS": [
+      [
+        "Outcome",
+        "Observation",
+        "Evidence",
+        "Lesson"
+      ],
+      [
+        "LearningProposal",
+        "Decision"
+      ]
+    ],
+    "PROPOSES": [
+      [
+        "LearningProposal"
+      ],
+      [
+        "Lesson",
+        "Policy"
+      ]
+    ],
+    "GOVERNED_BY": [
+      [
+        "*"
+      ],
+      [
+        "Policy",
+        "Permission"
+      ]
+    ],
+    "CREATED_BY": [
+      [
+        "*"
+      ],
+      [
+        "Person",
+        "Agent",
+        "Organisation"
+      ]
+    ],
+    "LICENSED_AS": [
+      [
+        "Insight",
+        "Artifact",
+        "Derivative",
+        "Dataset"
+      ],
+      [
+        "License"
+      ]
+    ],
+    "FRAMED_BY": [
+      [
+        "Insight",
+        "Artifact",
+        "Derivative",
+        "Claim",
+        "Evidence"
+      ],
+      [
+        "Frame"
+      ]
+    ],
+    "HAS_CONTEXT": [
+      [
+        "*"
+      ],
+      [
+        "Concept",
+        "Project",
+        "Organisation",
+        "Location",
+        "Frame"
+      ]
+    ],
+    "DEPENDS_ON": [
+      [
+        "Task",
+        "Project",
+        "Commitment",
+        "Process"
+      ],
+      [
+        "Task",
+        "Project",
+        "Commitment",
+        "Resource",
+        "Constraint"
+      ]
+    ],
+    "ALLOCATES": [
+      [
+        "Decision",
+        "Project",
+        "Task"
+      ],
+      [
+        "Resource",
+        "Capacity",
+        "Asset"
+      ]
+    ],
+    "LOCATED_AT": [
+      [
+        "Asset",
+        "SpatialEntity",
+        "Organisation"
+      ],
+      [
+        "Location",
+        "SpatialEntity"
+      ]
+    ]
+  }
+}
