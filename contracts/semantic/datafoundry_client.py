@@ -17,14 +17,24 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-def fetch_context(*, token, sources, max_classification="public"):
+def fetch_context(*, token, sources, max_classification="public", snapshot_digest=None, as_of=None):
     if not isinstance(token,str) or len(token)<32 or not token.isascii() or any(c.isspace() for c in token):
         raise ValueError("local service token required")
     if not isinstance(sources,list) or len(sources)>50 or max_classification not in REG["classifications"]:
         raise ValueError("invalid context request")
     # Fixed loopback origin, no proxies, redirects or model-controlled destinations.
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    body = json.dumps({"sources":sources,"maxClassification":max_classification}).encode()
+    params = {"sources":sources,"maxClassification":max_classification}
+    if snapshot_digest is not None:
+        if not isinstance(snapshot_digest,str) or not re.fullmatch(r"[a-f0-9]{64}",snapshot_digest):
+            raise ValueError("invalid snapshot digest")
+        params["snapshotDigest"] = snapshot_digest
+    if as_of is not None:
+        if snapshot_digest is None:
+            raise ValueError("historical replay requires a snapshot digest")
+        timestamp(as_of)
+        params["asOf"] = as_of
+    body = json.dumps(params).encode()
     request = Request(BASE + "/v1/context/query", data=body, headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}, method="POST")
     with opener.open(request, timeout=5) as response:
         raw = response.read(MAX_RESPONSE + 1)
@@ -36,6 +46,10 @@ def fetch_context(*, token, sources, max_classification="public"):
     digest = envelope.get("snapshotDigest")
     if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
         raise ValueError("invalid snapshot digest")
+    if snapshot_digest is not None and digest != snapshot_digest:
+        raise ValueError("snapshot replay digest mismatch")
+    if as_of is not None and envelope.get("asOf") != as_of:
+        raise ValueError("snapshot replay cutoff mismatch")
     timestamp(envelope["asOf"])
     timestamp(envelope["importedAt"])
     graph = scoped_view(envelope["graph"],tenant_id="demo-tenant",workspace_id="demo-workspace",
@@ -46,8 +60,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source",action="append",required=True)
     parser.add_argument("--max-classification",choices=REG["classifications"],default="public")
+    parser.add_argument("--snapshot-digest")
+    parser.add_argument("--as-of")
     args=parser.parse_args()
-    print(json.dumps(fetch_context(token=os.environ.get("REVETA_SEMANTIC_TOKEN",""),sources=args.source,max_classification=args.max_classification),indent=2))
+    token = os.environ.get("REVETA_AURA_SEMANTIC_TOKEN") or os.environ.get("REVETA_SEMANTIC_TOKEN","")
+    print(json.dumps(fetch_context(token=token,sources=args.source,max_classification=args.max_classification,snapshot_digest=args.snapshot_digest,as_of=args.as_of),indent=2))
 
 if __name__=="__main__":
     main()
