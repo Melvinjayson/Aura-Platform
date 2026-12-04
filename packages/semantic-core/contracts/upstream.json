@@ -1,0 +1,10 @@
+{
+  "version": "reveta.semantic/0.1.0",
+  "repository": "Melvinjayson/reveta-datafoundry",
+  "commit": "16b2a333cb4debc103dd7de9e71f09a2f3335d26",
+  "files": {
+    "registry.json": "c22270437a9009ca53e8e0dabbbf61fa5feb8a8b",
+    "snapshot.schema.json": "9567d662d3dc72bf8aaa004d4fb99d28c6c951d1",
+    "fixture.json": "88fabdaadb20c6267f64567449721681a7c928c9"
+  }
+}

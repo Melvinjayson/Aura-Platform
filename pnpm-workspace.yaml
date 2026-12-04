@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - packages/*
   - ui-tui
   - ui-tui/packages/*
   - web

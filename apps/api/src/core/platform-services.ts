@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import type { ChatMessage, RuntimeEngineId, TenantScope } from '@aura/contracts';
+import {
+  AgentRuntimeRegistry,
+  assertTenantScope,
+  evaluateRoute,
+  extractEvidenceRunId,
+  type EvidenceRepository,
+  type ThreadRecord,
+  type ThreadRepository,
+} from '@aura/domain';
+import {
+  createPoolAndDb,
+  DrizzleEvidenceRepository,
+  DrizzleThreadRepository,
+} from '@aura/db';
+import { HermesBridgeRuntimeAdapter, MastraRuntimeAdapter } from '@aura/agent-core';
+import { DataFoundryHttpAdapter } from '@aura/infra';
+
+class InMemoryThreadRepository implements ThreadRepository {
+  private readonly threads = new Map<string, ThreadRecord>();
+  private readonly messages = new Map<string, ChatMessage[]>();
+
+  async createThread(scope: TenantScope, title: string): Promise<ThreadRecord> {
+    const now = new Date().toISOString();
+    const rec: ThreadRecord = {
+      id: randomUUID(),
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
+      userId: scope.userId,
+      title,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.threads.set(rec.id, rec);
+    this.messages.set(rec.id, []);
+    return rec;
+  }
+
+  async getThread(scope: TenantScope, threadId: string): Promise<ThreadRecord | null> {
+    const rec = this.threads.get(threadId);
+    if (!rec) return null;
+    assertTenantScope(scope, rec);
+    return rec;
+  }
+
+  async listThreads(scope: TenantScope): Promise<ThreadRecord[]> {
+    return Array.from(this.threads.values()).filter(
+      (t) => t.tenantId === scope.tenantId && t.workspaceId === scope.workspaceId,
+    );
+  }
+
+  async appendMessage(scope: TenantScope, threadId: string, msg: ChatMessage): Promise<void> {
+    const rec = await this.getThread(scope, threadId);
+    if (!rec) throw new Error('Thread not found');
+    const list = this.messages.get(threadId) ?? [];
+    list.push(msg);
+    this.messages.set(threadId, list);
+  }
+
+  async getMessages(scope: TenantScope, threadId: string): Promise<ChatMessage[]> {
+    const rec = await this.getThread(scope, threadId);
+    if (!rec) return [];
+    return this.messages.get(threadId) ?? [];
+  }
+}
+
+class InMemoryEvidenceRepository implements EvidenceRepository {
+  private readonly rows: Array<{
+    tenantId: string;
+    workspaceId: string;
+    runId: string;
+    kind: 'run' | 'amendment' | 'signoff';
+    payload: Record<string, unknown>;
+  }> = [];
+
+  async appendRecord(scope: TenantScope, record: Record<string, unknown>): Promise<void> {
+    const schemaId = String(record.schema ?? '');
+    const kind =
+      record._type === 'https://in-toto.io/Statement/v1'
+        ? 'signoff'
+        : schemaId === 'venus.evidence.amendment.v1'
+          ? 'amendment'
+          : 'run';
+    const runId = extractEvidenceRunId(record);
+    this.rows.push({
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
+      runId,
+      kind,
+      payload: record,
+    });
+  }
+
+  async getRunWithAmendmentsAndSignoffs(scope: TenantScope, runId: string) {
+    const matching = this.rows.filter(
+      (r) =>
+        r.tenantId === scope.tenantId &&
+        r.workspaceId === scope.workspaceId &&
+        r.runId === runId,
+    );
+    return {
+      run: matching.find((m) => m.kind === 'run')?.payload ?? null,
+      amendments: matching.filter((m) => m.kind === 'amendment').map((m) => m.payload),
+      signoffs: matching.filter((m) => m.kind === 'signoff').map((m) => m.payload),
+    };
+  }
+
+  async listRuns(scope: TenantScope, limit = 50): Promise<Record<string, unknown>[]> {
+    return this.rows
+      .filter(
+        (r) =>
+          r.tenantId === scope.tenantId &&
+          r.workspaceId === scope.workspaceId &&
+          r.kind === 'run',
+      )
+      .slice(-limit)
+      .reverse()
+      .map((r) => r.payload);
+  }
+}
+
+@Injectable()
+export class PlatformServices {
+  readonly threads: ThreadRepository;
+  readonly evidence: EvidenceRepository;
+  readonly runtimes: AgentRuntimeRegistry;
+  readonly dataFoundry: DataFoundryHttpAdapter | null;
+  readonly storageMode: 'postgres' | 'memory';
+
+  constructor() {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl) {
+      const { db } = createPoolAndDb(databaseUrl);
+      this.threads = new DrizzleThreadRepository(db);
+      this.evidence = new DrizzleEvidenceRepository(db);
+      this.storageMode = 'postgres';
+    } else {
+      this.threads = new InMemoryThreadRepository();
+      this.evidence = new InMemoryEvidenceRepository();
+      this.storageMode = 'memory';
+    }
+
+    const defaultEngine =
+      (process.env.AURA_ORCHESTRATION_ENGINE as RuntimeEngineId | undefined) ?? 'mastra';
+    const testRouteEnabled = process.env.AURA_TEST_MODEL_ROUTE === '1';
+
+    const mastra = new MastraRuntimeAdapter({
+      resolveRoute: (req) =>
+        evaluateRoute({
+          config: {
+            tiers: {
+              default: process.env.AURA_DEFAULT_MODEL ?? 'openrouter/anthropic/claude-sonnet-4',
+              fallback: process.env.AURA_FALLBACK_MODEL ?? 'openrouter/z-ai/glm-4.5-air',
+              reasoning: process.env.AURA_REASONING_MODEL ?? 'openrouter/anthropic/claude-opus-4',
+            },
+            testRouteEnabled,
+            testRouteModel: process.env.AURA_TEST_MODEL ?? 'openrouter/free',
+          },
+          tier: req.tier,
+        }),
+      executor: async ({ route, messages, onDelta }) => {
+        const lastUser = messages[messages.length - 1]?.content ?? '';
+        const text = `[${route.label}] Processed governed turn (${lastUser.slice(0, 80)})`;
+        onDelta(text);
+        return { text, inputTokens: 64, outputTokens: 24 };
+      },
+    });
+
+    const hermes = new HermesBridgeRuntimeAdapter({
+      baseUrl: process.env.HERMES_GATEWAY_URL ?? 'http://127.0.0.1:8787',
+    });
+
+    this.runtimes = new AgentRuntimeRegistry(defaultEngine, [mastra, hermes]);
+
+    const dfToken = process.env.REVETA_AURA_SEMANTIC_TOKEN ?? '';
+    this.dataFoundry =
+      dfToken.length >= 32
+        ? new DataFoundryHttpAdapter(
+            process.env.DATAFOUNDRY_URL ?? 'http://127.0.0.1:8765',
+            dfToken,
+          )
+        : null;
+  }
+}

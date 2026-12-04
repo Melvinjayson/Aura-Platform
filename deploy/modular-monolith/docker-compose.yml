@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: aura
+      POSTGRES_PASSWORD: aura_dev_password
+      POSTGRES_DB: aura
+    ports:
+      - "5432:5432"
+    volumes:
+      - aura_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aura -d aura"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/modular-monolith/Dockerfile.api
+    environment:
+      PORT: "4000"
+      DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
+      AURA_ORCHESTRATION_ENGINE: mastra
+      AURA_TEST_MODEL_ROUTE: "1"
+      VENUS_EVIDENCE_ENV: local
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/modular-monolith/Dockerfile.api
+    environment:
+      MODE: worker
+      DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/modular-monolith/Dockerfile.web
+    environment:
+      NEXT_PUBLIC_AURA_API_URL: http://localhost:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  aura_pgdata:
