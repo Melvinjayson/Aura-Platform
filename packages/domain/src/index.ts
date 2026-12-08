@@ -2,6 +2,7 @@ export * from './ports/agent-runtime.js';
 export * from './ports/repositories.js';
 export * from './tenant/tenant-scope.js';
 export * from './finance/index.js';
+export * from './ports/identity.js';
 export * from './routing/model-routing.js';
 export * from './routing/model-catalog.js';
 export * from './routing/spend-guard.js';

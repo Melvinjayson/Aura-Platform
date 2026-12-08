@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import type { AgentTurnRequest, ChatMessage, RuntimeEngineId, TenantScope } from '@aura/contracts';
 import {
   AgentRuntimeRegistry,
@@ -9,15 +9,21 @@ import {
   findModelPrice,
   MODEL_PROVIDERS,
   type EvidenceRepository,
+  type FinanceBriefRepository,
+  type IdentityRepository,
   type ModelProvider,
   type ModelRouteTarget,
   type ThreadRecord,
   type ThreadRepository,
 } from '@aura/domain';
 import {
+  createPgliteDb,
   createPoolAndDb,
   DrizzleEvidenceRepository,
+  DrizzleFinanceBriefRepository,
+  DrizzleIdentityRepository,
   DrizzleThreadRepository,
+  type AuraDb,
 } from '@aura/db';
 import {
   createOpenAiCompatibleExecutor,
@@ -27,6 +33,10 @@ import {
   type ReasoningEffort,
 } from '@aura/agent-core';
 import { DataFoundryHttpAdapter } from '@aura/infra';
+import {
+  InMemoryFinanceBriefRepository,
+  InMemoryIdentityRepository,
+} from './memory-repositories.js';
 
 class InMemoryThreadRepository implements ThreadRepository {
   private readonly threads = new Map<string, ThreadRecord>();
@@ -145,26 +155,75 @@ function routeTarget(model: string, provider: ModelProvider): ModelRouteTarget {
 
 const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
+export type StorageMode = 'postgres' | 'pglite' | 'memory';
+
+interface DatabaseHandle {
+  db: AuraDb | null;
+  storageMode: StorageMode;
+  close?: () => Promise<void>;
+}
+
+/**
+ * Opens the configured database.
+ *
+ * `DATABASE_URL` is the deployment path (Compose/PostgreSQL). `AURA_PGLITE_DIR` runs the same SQL
+ * engine and the same migration files embedded, which is how a host without Docker still proves
+ * durable storage. With neither set the process is memory-only and says so in `/v1/health`.
+ */
+async function openDatabase(): Promise<DatabaseHandle> {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (databaseUrl) {
+    const { db, pool } = createPoolAndDb(databaseUrl);
+    return { db, storageMode: 'postgres', close: () => pool.end() };
+  }
+
+  const pgliteDir = process.env.AURA_PGLITE_DIR?.trim();
+  if (pgliteDir) {
+    const embedded = await createPgliteDb({ dataDir: pgliteDir });
+    return { db: embedded.db, storageMode: 'pglite', close: embedded.close };
+  }
+
+  return { db: null, storageMode: 'memory' };
+}
+
 @Injectable()
-export class PlatformServices {
+export class PlatformServices implements OnModuleDestroy {
   readonly threads: ThreadRepository;
   readonly evidence: EvidenceRepository;
+  readonly identity: IdentityRepository;
+  readonly financeBriefs: FinanceBriefRepository;
   readonly runtimes: AgentRuntimeRegistry;
   readonly dataFoundry: DataFoundryHttpAdapter | null;
-  readonly storageMode: 'postgres' | 'memory';
+  readonly storageMode: StorageMode;
+  private readonly closeDatabase?: () => Promise<void>;
 
-  constructor() {
-    const databaseUrl = process.env.DATABASE_URL;
-    if (databaseUrl) {
-      const { db } = createPoolAndDb(databaseUrl);
-      this.threads = new DrizzleThreadRepository(db);
-      this.evidence = new DrizzleEvidenceRepository(db);
-      this.storageMode = 'postgres';
-    } else {
-      this.threads = new InMemoryThreadRepository();
-      this.evidence = new InMemoryEvidenceRepository();
-      this.storageMode = 'memory';
-    }
+  static async create(): Promise<PlatformServices> {
+    const database = await openDatabase();
+    const db = database.db;
+    return new PlatformServices(
+      db ? new DrizzleIdentityRepository(db) : new InMemoryIdentityRepository(),
+      db ? new DrizzleThreadRepository(db) : new InMemoryThreadRepository(),
+      db ? new DrizzleEvidenceRepository(db) : new InMemoryEvidenceRepository(),
+      db ? new DrizzleFinanceBriefRepository(db) : new InMemoryFinanceBriefRepository(),
+      database.storageMode,
+      database.close,
+    );
+  }
+
+  private constructor(
+    identity: IdentityRepository,
+    threads: ThreadRepository,
+    evidence: EvidenceRepository,
+    financeBriefs: FinanceBriefRepository,
+    storageMode: StorageMode,
+    closeDatabase?: () => Promise<void>,
+  ) {
+    this.identity = identity;
+    this.threads = threads;
+    this.evidence = evidence;
+    this.financeBriefs = financeBriefs;
+    this.storageMode = storageMode;
+    this.closeDatabase = closeDatabase;
 
     const defaultEngine =
       (process.env.AURA_ORCHESTRATION_ENGINE as RuntimeEngineId | undefined) ?? 'mastra';
@@ -254,5 +313,9 @@ export class PlatformServices {
             dfToken,
           )
         : null;
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.closeDatabase?.();
   }
 }

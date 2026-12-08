@@ -54,15 +54,26 @@ export function loadMigrations(dir: string = MIGRATIONS_DIR): MigrationFile[] {
   });
 }
 
-export async function runMigrations(
-  pool: pg.Pool,
-  options: { dir?: string; log?: (message: string) => void } = {},
+export interface MigrationQueryClient {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+  /** Simple-query path for multi-statement migration files (PGlite). */
+  exec?(sql: string): Promise<unknown>;
+  release(): void;
+}
+
+export async function runMigrationsOnClient(
+  client: MigrationQueryClient,
+  options: {
+    dir?: string;
+    log?: (message: string) => void;
+    advisoryLock?: boolean;
+  } = {},
 ): Promise<MigrationResult> {
   const migrations = loadMigrations(options.dir);
-  const client = await pool.connect();
+  const useLock = options.advisoryLock ?? true;
 
   try {
-    await client.query('SELECT pg_advisory_lock($1)', [ADVISORY_LOCK_KEY]);
+    if (useLock) await client.query('SELECT pg_advisory_lock($1)', [ADVISORY_LOCK_KEY]);
     await client.query(
       `CREATE TABLE IF NOT EXISTS schema_migrations (
          version text PRIMARY KEY,
@@ -94,7 +105,9 @@ export async function runMigrations(
 
       await client.query('BEGIN');
       try {
-        await client.query(migration.sql);
+        // PGlite's extended protocol rejects multi-statement strings, so use exec when available.
+        if (client.exec) await client.exec(migration.sql);
+        else await client.query(migration.sql);
         await client.query(
           'INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)',
           [migration.version, migration.checksum],
@@ -112,9 +125,24 @@ export async function runMigrations(
 
     return { applied, skipped };
   } finally {
-    await client.query('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_KEY]);
+    if (useLock) await client.query('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_KEY]);
     client.release();
   }
+}
+
+export async function runMigrations(
+  pool: pg.Pool,
+  options: { dir?: string; log?: (message: string) => void } = {},
+): Promise<MigrationResult> {
+  const pooled = await pool.connect();
+  const client = {
+    query: (sql: string, params?: unknown[]) =>
+      pooled.query(sql, params as never[]) as unknown as Promise<{
+        rows: Record<string, unknown>[];
+      }>,
+    release: () => pooled.release(),
+  } as unknown as MigrationQueryClient;
+  return await runMigrationsOnClient(client, options);
 }
 
 /**

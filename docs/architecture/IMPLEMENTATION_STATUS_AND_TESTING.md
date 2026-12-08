@@ -1,7 +1,7 @@
 # Implementation Status and How to Test
 
 **Branch:** `feat/ts-modular-monolith-phase1`  
-**Baseline commit:** `761bdd0e84c97f6dd04d051fe058d1ad3f273b75` (this document accompanies the next commit)  
+**Baseline commit:** `73a4425002f73e2af355e4fe2fbbf31376d62a88` (this document accompanies the next commit)  
 **Verified on:** 2026-12-08, Windows 11, Node 24.23.0, pnpm 12.15.0  
 **Scope:** what was completed in this branch, what is deliberately still open, and the exact
 commands that reproduce every check.
@@ -64,27 +64,69 @@ Fix:
 - `deploy/modular-monolith/docker-compose.yml`: a one-shot `migrate` service; API and worker wait
   for `service_completed_successfully`.
 
-### 1.4 Safe authentication path (was demo-only)
+### 1.4 Verified identity with server-side tenant membership (was caller-controlled)
 
-`TenantScopeGuard` now supports two fail-closed modes:
+The previous token mode authenticated the *caller* but still let that caller name its tenant with
+`x-aura-tenant-id`. That is not a tenancy boundary. The private-preview path now resolves scope from
+stored data:
 
-1. `AURA_API_TOKEN` set → requires `Authorization: Bearer <token>` (constant-time comparison) **and**
-   the scope headers.
-2. `AURA_API_TOKEN` unset → trusts scope headers for local demo/test only.
+- `users` and `tenant_memberships` tables (`0001_identity_and_finance.sql`, Drizzle schema).
+- `POST /v1/auth/register` — first-run bootstrap; closes automatically once an account exists unless
+  `AURA_ALLOW_REGISTRATION=1`; optional `AURA_REGISTRATION_TOKEN` gate.
+- `POST /v1/auth/login` — scrypt password verification, timing-equalised for unknown emails, and a
+  five-attempt/15-minute throttle per IP+email.
+- `GET /v1/auth/me`, `POST /v1/auth/memberships/:id/select`.
+- Sessions are HMAC-SHA256 signed tokens (`AURA_SESSION_SECRET`, ≥32 chars) carrying only user id and
+  membership id. `TenantScopeGuard` re-loads both rows and checks the membership belongs to the
+  user on **every request**. `x-aura-tenant-id`, `x-aura-workspace-id` and `x-aura-user-id` are
+  ignored in session mode, so a caller cannot choose a tenant by editing the request.
+- `NODE_ENV=production` now refuses to boot unless session mode is active, the secret is long
+  enough, and a durable store (`DATABASE_URL` or `AURA_PGLITE_DIR`) is configured. Shared-token and
+  header modes remain for local demos and the legacy suites, and `/v1/health` reports `authMode`.
 
-`main.ts` refuses to boot when `NODE_ENV=production` and no token is set, so a deployed instance
-cannot silently accept a caller-chosen tenant. `/v1/health` reports the active `authMode`.
+### 1.5 Finance briefs persisted as evidence (was stateless)
 
-### 1.5 Evidence / sign-off and finance UI
+`packages/domain/src/finance/evidence.ts` turns a deterministic run into an auditable record:
 
-`apps/web/src/app/page.tsx` is now a three-panel demo console:
+- Schema `aura.finance.brief.v1`; `brief_id` is a SHA-256 fingerprint over canonicalised inputs
+  (CSV bytes, column map, currency, tolerances, FX, forecast, calculation version). Replaying equal
+  inputs returns the stored brief instead of creating a second ledger row; changing one byte of a
+  CSV necessarily changes the id.
+- The record keeps source digests, row counts, calculation version, forecast inputs, the computed
+  brief, reconciliation output, creator and creation time.
+- Approvals are `aura.finance.approval.v1`: a hash chain with `sequence`, `prev_approval_digest`,
+  `brief_digest` and `chain_digest`; `verifyApprovalChain` recomputes every link. A partial unique
+  index on `(tenant, workspace, run_id, sequence)` prevents two concurrent approvals from forking
+  the chain.
+- Both record kinds live in the existing `evidence_ledger` under `record_kind = 'finance_brief' |
+  'finance_approval'`; there is one ledger authority, not a parallel finance database.
 
-- **Conversation:** tenant/workspace/token inputs, engine picker, chunk-boundary-safe SSE parsing.
-- **Finance brief:** editable ledger/bank CSVs, opening balance, rendered brief figures with source
-  row references, and the exception list.
+Endpoints: `POST /v1/finance/briefs`, `GET /v1/finance/briefs`, `GET /v1/finance/briefs/:id`,
+`POST /v1/finance/briefs/:id/approvals` (viewers cannot approve). `POST /v1/finance/reconcile`
+remains the stateless calculator.
+
+### 1.6 Embedded PostgreSQL for durable previews (new)
+
+`packages/db/src/pglite.ts` runs the **same PostgreSQL engine, schema and migration files** embedded
+(PostgreSQL compiled to WASM via PGlite + pgvector). It is used when `AURA_PGLITE_DIR` is set and
+`DATABASE_URL` is not. This is not an in-memory fake: the integration suite executes the real
+`.sql` migrations, real constraints, real JSONB queries and an actual close/reopen restart. It exists
+so a host without Docker can still demonstrate persistence; the deployment path remains PostgreSQL
+(`DATABASE_URL`).
+
+### 1.7 Private-preview console
+
+`apps/web/src/app/page.tsx` now starts with a real sign-in/first-account screen when session auth is
+active, stores the session token and calls `/v1/auth/me` on load. It no longer sends tenant headers in
+session mode. Panels:
+
+- **Conversation:** engine picker, chunk-boundary-safe SSE parsing, signed-in identity + scope.
+- **Finance brief:** editable CSVs, compute **and persist** a brief, list persisted briefs, show
+  `brief_id`, calculation version, source digests, row counts, figure row references, exceptions,
+  approval-chain verification and the append-only approval history with approve/needs-more/reject.
 - **Evidence & sign-off:** load runs, assess grade, amend value, accept / needs-more / reject.
 
-### 1.6 Correctness fixes
+### 1.8 Correctness fixes
 
 - Cross-tenant reads return `404` (`tenant-isolation.filter.ts`) instead of leaking existence via `500`.
 - The user turn is persisted **after** DataFoundry succeeds, so a fail-closed context rejection no
@@ -97,13 +139,16 @@ cannot silently accept a caller-chosen tenant. `/v1/health` reports the active `
   does not yet expose `/v1/aura/turn` or `/v1/aura/approval`. Offering a permanently failing engine
   by default was misleading.
 
-### 1.7 Tests added
+### 1.9 Tests added
 
 | Area | Test file | Coverage |
 |---|---|---|
 | Finance | `packages/domain/tests/finance.test.ts` | Money precision, CSV quoting/CRLF, row rejection, deterministic reconciliation, FX fail-closed, duplicates, forecast lowest point, scenario ranking, brief provenance |
-| Migrations | `packages/db/tests/migrate.test.ts` | Shipped schema, apply-once, checksum mismatch, rollback on failure |
-| Auth | `apps/api/tests/auth.test.ts` | Health auth mode, missing token, wrong token, valid token, scope still required |
+| Finance evidence | `packages/domain/tests/finance-evidence.test.ts` | Deterministic brief id, one-byte change detection, source digests/row refs, canonical JSON, approval hash chain, tamper/relink/reorder detection |
+| Migrations | `packages/db/tests/migrate.test.ts` | Shipped schema (both files), apply-once, checksum mismatch, rollback on failure |
+| PostgreSQL integration | `packages/db/tests/postgres-integration.test.ts` | Real migrations + pgvector against embedded PostgreSQL, identity/membership rows, brief idempotency, tenant isolation, ordered approvals, forked-sequence rejection, close/reopen persistence |
+| Auth (legacy) | `apps/api/tests/auth.test.ts` | Health auth mode, missing token, wrong token, valid token, scope still required |
+| Session identity | `apps/api/tests/session-auth.test.ts` | First-account bootstrap then closed registration, timing-equal login failures, spoofed tenant headers ignored, cross-tenant 404, persisted brief + replay + approval chain + cross-tenant 404 |
 | Finance E2E | `apps/api/tests/api.test.ts` | Full tenant flow plus reconcile + brief over HTTP |
 
 ---
@@ -113,18 +158,18 @@ cannot silently accept a caller-chosen tenant. `/v1/health` reports the active `
 | Check | Result |
 |---|---|
 | `@aura/contracts` typecheck + tests | clean · **3 passed** |
-| `@aura/domain` typecheck + tests | clean · **17 passed** |
+| `@aura/domain` typecheck + tests | clean · **23 passed** (3 files) |
 | `@aura/semantic-core` typecheck + tests | clean · **7 passed** |
 | `@aura/agent-core` typecheck + tests | clean · **9 passed** |
-| `@aura/db` typecheck + tests | clean · **4 passed** |
+| `@aura/db` typecheck + tests | clean · **9 passed** (2 files, incl. embedded PostgreSQL) |
 | `@aura/infra` typecheck | clean (no tests) |
-| `@aura/api` typecheck + E2E | clean · **5 passed** (2 files) |
+| `@aura/api` typecheck + E2E | clean · **11 passed** (3 files) |
 | `@aura/web` typecheck | clean |
 | `@aura/web` production build | Next 15.5.29 build succeeded; `apps/web/.next/standalone/apps/web/server.js` exists |
 | `pnpm --filter "@aura/api..." run build` | succeeded, 7 workspace projects |
-| Built-server smoke (memory storage, `NODE_ENV=production`) | health `authMode=token`; no token → `401`; finance reconcile → `201` with 2 matches |
+| Built-server smoke (`node scripts/aura-preview-smoke.mjs`, PGlite, `NODE_ENV=production`) | health `authMode=session / storage=pglite`; anonymous + spoofed headers → `401`; register → `201`; spoofed headers ignored for the owner → `200`; brief → `201`, `brief_id=92bc6c03…`, `aura.finance/1.0.0`, 3 ledger rows, 2 matches; replay `created=false`; approval chain valid; after process restart the same brief, approval and valid chain read back; second-tenant token → `404` |
 
-Total automated tests: **45**. Workspace typechecks: **8/8 clean**.
+Total automated tests: **62**. Workspace typechecks: **8/8 clean**.
 
 ---
 
@@ -154,88 +199,112 @@ pnpm -C apps/web run typecheck
 
 # tests
 pnpm -C packages/contracts run test        # 3
-pnpm -C packages/domain run test           # 17
+pnpm -C packages/domain run test           # 23
 pnpm -C packages/semantic-core run test    # 7
 pnpm -C packages/agent-core run test       # 9
-pnpm -C packages/db run test               # 4
-pnpm -C apps/api run test                  # 5
+pnpm -C packages/db run test               # 9 (includes embedded PostgreSQL)
+pnpm -C apps/api run test                  # 11
 
 # production build, in dependency order
 pnpm --filter "@aura/api..." run build
 pnpm -C apps/web run build                 # Next standalone output
 ```
 
-### 3.3 Smoke-test the built API without a database
+### 3.3 Smoke-test the built API with a durable embedded database
 
-Memory storage is used when `DATABASE_URL` is unset; this exercises the real `dist` path.
+`AURA_PGLITE_DIR` selects the embedded PostgreSQL engine and is the only store a host without Docker
+needs. `NODE_ENV=production` requires session auth and a durable store, so both are supplied here.
 
 ```bash
 pnpm --filter "@aura/api..." run build
-export NODE_ENV=production AURA_API_TOKEN=demo-token PORT=4000 AURA_TEST_MODEL_ROUTE=1
+export NODE_ENV=production \
+  AURA_SESSION_SECRET="$(openssl rand -hex 32)" \
+  AURA_PGLITE_DIR="$PWD/.aura/preview-data" \
+  PORT=4000 AURA_TEST_MODEL_ROUTE=1
 node apps/api/dist/main.js
 ```
 
 ```bash
-# public health, shows storage + auth mode
+# public health: expect authMode=session, storage=pglite
 curl -s http://127.0.0.1:4000/v1/health
 
-# token required in production mode
+# no session, no headers, no access: expect 401 even with spoofed tenant headers
 curl -i http://127.0.0.1:4000/v1/threads \
   -H "x-aura-tenant-id: demo-tenant" -H "x-aura-workspace-id: demo-workspace" \
-  -H "x-aura-user-id: demo-user"                       # expect 401
+  -H "x-aura-user-id: demo-user"
 
-# deterministic finance reconciliation + brief
-curl -s -X POST http://127.0.0.1:4000/v1/finance/reconcile \
-  -H "Authorization: Bearer demo-token" -H "Content-Type: application/json" \
-  -H "x-aura-tenant-id: demo-tenant" -H "x-aura-workspace-id: demo-workspace" \
-  -H "x-aura-user-id: demo-user" \
+# first account bootstraps the workspace and returns a session token
+curl -s -X POST http://127.0.0.1:4000/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"owner@example.com","password":"correct-horse-battery","tenantId":"demo-tenant","workspaceId":"demo-workspace"}'
+```
+
+Take `token` from that response, then:
+
+```bash
+TOKEN=...
+
+# deterministic finance brief, persisted to evidence_ledger
+curl -s -X POST http://127.0.0.1:4000/v1/finance/briefs \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{
     "baseCurrency": "EUR",
     "ledgerCsv": "id,date,description,amount\nL1,2026-01-01,Rent,-1000.00\nL2,2026-01-05,Client,500.00\nL3,2026-01-09,Unmatched,25.00",
     "bankCsv": "id,date,description,amount\nB1,2026-01-02,Rent,-1000.00\nB2,2026-01-04,Client,500.00\nB3,2026-01-20,Fee,9.99",
-    "includeBrief": true,
     "openingBalanceMinor": 100000,
     "monthlyNetFlowsMinor": [-120000, 50000],
     "period": "2026-01"
   }'
+
+# approve it; the response includes the verified hash chain
+curl -s -X POST http://127.0.0.1:4000/v1/finance/briefs/<brief_id>/approvals \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"decision":"approved","note":"Checked against bank statement"}'
 ```
 
-Expected: HTTP `201`, `summary.matchedCount = 2`, `unmatchedLedgerAmountMinor = 2500`,
-`brief.figures[ledger_total].valueMinor = -47500`, `sourceRowRefs = ["L1","L2","L3"]`.
+Expected: brief `201` with `created: true`, `summary.matchedCount = 2`,
+`figures[ledger_total].valueMinor = -47500`, `sourceRowRefs = ["L1","L2","L3"]`; replaying the same
+request returns `created: false`; approval returns `chain.valid = true`.
 
 Run the UI against it:
 
 ```bash
 NEXT_PUBLIC_AURA_API_URL=http://127.0.0.1:4000 pnpm -C apps/web run dev
-# open http://localhost:3000 and paste the token into the "AURA_API_TOKEN" field
+# open http://localhost:3000, create the first account, then compute/persist and approve a brief
 ```
 
-### 3.4 PostgreSQL + migrations (local, without Docker)
+### 3.4 PostgreSQL + migrations
+
+Two paths run the **same migrations**:
 
 ```bash
+# deployment path: a PostgreSQL server
 export DATABASE_URL=postgres://aura:aura_dev_password@127.0.0.1:5432/aura
-pnpm --filter @aura/db run build
-pnpm --filter @aura/db run migrate      # "Applied 0000_init" or "Schema up to date (1 applied)"
-node apps/api/dist/main.js             # storage now reports "postgres"
+pnpm --filter @aura/db run migrate      # applies 0000_init, 0001_identity_and_finance
+node apps/api/dist/main.js             # health reports storage=postgres
+
+# no server available: embedded PostgreSQL + pgvector, same SQL files
+export AURA_PGLITE_DIR="$PWD/.aura/preview-data"
+node apps/api/dist/main.js             # health reports storage=pglite
 ```
 
-The database needs the `vector` extension available (the `pgvector/pgvector:pg17` image provides it;
-managed services must enable it first).
+The server needs the `vector` extension available (the `pgvector/pgvector:pg17` image provides it;
+managed services must enable it first). `packages/db/tests/postgres-integration.test.ts` executes
+the real migration files, constraints and restart persistence against the embedded engine on every
+test run, which is stronger than the old fake-client-only coverage — but it is still not a substitute
+for the Compose network path, which remains unverified on this host.
 
 ### 3.5 Full stack with Docker Compose
 
 ```bash
-docker compose -f deploy/modular-monolith/docker-compose.yml up --build
+AURA_SESSION_SECRET="$(openssl rand -hex 32)" \
+  docker compose -f deploy/modular-monolith/docker-compose.yml up --build
 ```
 
 Order: `postgres` (healthy) → `migrate` (exits 0) → `api` + `worker`. API health is checked at
-`/v1/health`; web is on `http://localhost:3000`, API on `http://localhost:4000`.
-
-The compose default token is `aura-demo-token`. Override it for anything shared:
-
-```bash
-AURA_API_TOKEN="$(openssl rand -hex 24)" docker compose -f deploy/modular-monolith/docker-compose.yml up -d
-```
+`/v1/health`; web is on `http://localhost:3000`, API on `http://localhost:4000`. The first account
+created at the web sign-in screen becomes owner of its workspace; registration then closes unless
+`AURA_ALLOW_REGISTRATION=1`. Replace the compose demo session secret anywhere shared.
 
 ### 3.6 Routing a real model instead of the demo executor
 
@@ -265,44 +334,48 @@ These are known gaps, not accidental omissions. Each is written down so the next
 | Paid-tier budget authorization | Any paid tier throws `budget_unavailable`; demo/tests use `tier: 'test'` | Make route resolution async or reserve before dispatch; wire `DrizzleSpendRepository` (`reserveWithinCaps`/`settle`) and pass estimated cost from the price catalogue |
 | Hermes bridge | Adapter exists but Python gateway lacks `/v1/aura/turn` and `/v1/aura/approval`; adapter is opt-in via `HERMES_GATEWAY_URL` | Implement the two gateway endpoints with matching request/response envelopes, then add an adapter contract test |
 | Memory retrieval | `memory_chunks` table + HNSW index exist; no repository or retrieval path uses them | Add embedding writer/reader, tenant-scoped ANN query, and retrieval tests |
-| Finance persistence/evidence | Reconcile is stateless; the brief is returned but not stored as an evidence record | Persist input digests + brief as `venus.evidence.v1` payloads; link `sourceRowRefs` to the ledger record |
-| Live Postgres and Docker paths | Migration runner is unit-tested with a fake client; Dockerfiles were not built here (no Docker on this host) | Run `docker compose … up --build` and one migrated E2E against real pgvector before the demo |
-| Web automated tests | Page typechecks; no Playwright/RTL coverage | Add one E2E: create thread → stream → load run → sign off |
-| Ergo/AgentCore benchmark | Harness and price catalogue exist; no live Bedrock key supplied | Run the identical task set against incumbents; keep results in the assessment doc |
+| Docker Compose path | Docker is unavailable on this host and WSL is not installed; the embedded engine proves migrations/persistence but not the Compose network, images or volume wiring | Run `docker compose … up --build` on a Docker-capable host and record migration output, restart persistence and the authenticated brief flow |
+| External identity provider | Passwords and memberships are local; no OIDC/SSO, email verification, password reset or MFA | Add OIDC when a provider/tenant directory exists; keep the membership lookup as the scope authority |
+| Session revocation | Stateless HMAC sessions: deleting a membership invalidates access immediately, but a password change does not revoke issued tokens | Add a session version/`iat` cutoff per user and rotate the secret |
+| Browser token storage | The console keeps the bearer token in `localStorage`; API CORS is allowlisted via `AURA_CORS_ORIGINS` when set | Serve web and API on one origin with an httpOnly, SameSite cookie when moving beyond the preview |
+| Web automated tests | Page typechecks; no Playwright/RTL coverage | Add one E2E: sign in → create thread → stream → load run → sign off → persist/approve brief |
+| DataFoundry/Venus contract parity | Semantic contract pins exist; no running parity harness against the canonical Python versions | Consume the same canonical evidence/snapshot versions in both runtimes and diff outputs |
+| Ergo/AgentCore benchmark | Harness and price catalogue exist; no live Bedrock key supplied | Run the identical 30-task set against incumbents; keep results in the assessment doc |
 
-Security posture in one line: tenant scope is header-based in demo mode, token-gated in production
-mode, but there is no per-user session or OIDC yet — do not expose this publicly without the token
-**and** a front-door auth proxy.
+Security posture in one line: the private preview can require signed sessions whose tenant comes from
+a stored membership, which removes caller-controlled tenancy; it is not yet an internet-facing
+product because OIDC, revocation and distributed login throttling are still open.
 
 ---
 
 ## 5. Files changed in this slice
 
 ```
-packages/domain/src/finance/{money,csv,import-rows,reconcile,forecast,brief,index}.ts
-packages/domain/tests/finance.test.ts
+packages/domain/src/finance/{money,csv,import-rows,reconcile,forecast,brief,evidence,index}.ts
+packages/domain/src/ports/{repositories,identity}.ts
+packages/domain/tests/{finance,finance-evidence}.test.ts
 packages/domain/src/index.ts
 
-packages/db/migrations/0000_init.sql
-packages/db/src/{migrate,migrate-cli}.ts
-packages/db/src/index.ts
-packages/db/package.json
-packages/db/tests/migrate.test.ts
+packages/db/migrations/{0000_init,0001_identity_and_finance}.sql
+packages/db/src/{migrate,migrate-cli,pglite,identity-repository,finance-repository}.ts
+packages/db/src/{schema,repositories,index}.ts
+packages/db/tests/{migrate,postgres-integration}.test.ts
 
-apps/api/src/modules/finance.controller.ts
-apps/api/src/app.module.ts
-apps/api/src/auth/tenant-scope.guard.ts
-apps/api/src/core/platform-services.ts
-apps/api/src/main.ts
-apps/api/src/modules/{threads,governance}.controller.ts
-apps/api/tests/{api,auth}.test.ts
+apps/api/src/auth/{tenant-scope.guard,auth-mode,password,session}.ts
+apps/api/src/modules/{auth,finance,threads,governance}.controller.ts
+apps/api/src/core/{platform-services,memory-repositories}.ts
+apps/api/src/{app.module,main}.ts
+apps/api/tests/{api,auth,session-auth}.test.ts
+apps/api/vitest.config.ts
 
 apps/web/src/app/page.tsx
 
-deploy/modular-monolith/{Dockerfile.api,Dockerfile.web,docker-compose.yml}
+deploy/modular-monolith/{docker-compose.yml,.env.example}
+
+scripts/aura-preview-smoke.mjs
 
 packages/*/package.json, packages/*/tsconfig.json, apps/api/tsconfig.json
-.gitignore, pnpm-lock.yaml
+.gitignore, pnpm-lock.yaml, pnpm-workspace.yaml
 ```
 
 ---
@@ -318,4 +391,15 @@ done
 pnpm -C packages/infra run typecheck && pnpm -C apps/web run typecheck
 ```
 
-Expected: 45 tests pass, 8/8 typechecks clean, build exits 0.
+Expected: 62 tests pass, 8/8 typechecks clean, build exits 0.
+
+Then exercise the compiled server end to end (embedded PostgreSQL, no Docker):
+
+```bash
+pnpm --filter "@aura/api..." run build
+node scripts/aura-preview-smoke.mjs
+```
+
+Expected: exit 0 and a JSON summary with `anonymousWithSpoofedHeaders: 401`,
+`spoofedHeaderScope` equal to the registered tenant, `replayCreated: false`,
+`approval.chainValid: true`, `afterRestart.briefFound: true`, and `crossTenantRead: 404`.

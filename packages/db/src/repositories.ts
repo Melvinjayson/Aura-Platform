@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { PgDatabase } from 'drizzle-orm/pg-core';
 import pg from 'pg';
 import type { ChatMessage, TenantScope } from '@aura/contracts';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@aura/domain';
 import * as schema from './schema.js';
 
-export type AuraDb = NodePgDatabase<typeof schema>;
+export type AuraDb = PgDatabase<any, typeof schema>;
 
 export function createPoolAndDb(databaseUrl: string): { pool: pg.Pool; db: AuraDb } {
   const pool = new pg.Pool({ connectionString: databaseUrl });

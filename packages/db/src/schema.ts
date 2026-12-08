@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -55,7 +56,10 @@ export const messages = pgTable(
   (t) => [index('messages_thread_scope_idx').on(t.tenantId, t.workspaceId, t.threadId, t.createdAt)],
 );
 
-/** Append-only ledger for venus.evidence.v1, venus.evidence.amendment.v1, and in-toto sign-offs. */
+/**
+ * Append-only ledger for venus.evidence.v1, venus.evidence.amendment.v1, in-toto sign-offs, and
+ * aura.finance.{brief,approval}.v1. One ledger authority, so agent and finance evidence cannot drift.
+ */
 export const evidenceLedger = pgTable(
   'evidence_ledger',
   {
@@ -99,4 +103,36 @@ export const memoryChunks = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('memory_scope_idx').on(t.tenantId, t.workspaceId)],
+);
+
+/** Private-preview identity. The server resolves scope from these rows, never from headers. */
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    email: text('email').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    displayName: text('display_name').notNull(),
+    status: text('status').notNull().default('active'), // 'active' | 'disabled'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('users_email_idx').on(t.email)],
+);
+
+export const tenantMemberships = pgTable(
+  'tenant_memberships',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id').notNull(),
+    role: text('role').notNull().default('member'), // owner | admin | member | viewer
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('tenant_memberships_identity_idx').on(t.userId, t.tenantId, t.workspaceId),
+    index('tenant_memberships_user_idx').on(t.userId),
+  ],
 );

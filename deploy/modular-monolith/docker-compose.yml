@@ -36,9 +36,13 @@ services:
       NODE_ENV: production
       PORT: "4000"
       DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
-      # Demo default only. Set AURA_API_TOKEN in the environment for any shared deployment;
-      # the API refuses to boot with NODE_ENV=production and no token.
-      AURA_API_TOKEN: ${AURA_API_TOKEN:-aura-demo-token}
+      # Signed sessions are the only production auth mode: tenant scope comes from the
+      # tenant_memberships row, never from request headers. Replace this demo value anywhere
+      # the API is reachable by anyone else.
+      AURA_SESSION_SECRET: ${AURA_SESSION_SECRET:-aura-demo-session-secret-change-me}
+      # First boot: registration is open only until the first account exists. Set to 0 to keep
+      # it closed permanently, or 1 to allow invited teammates to self-register.
+      AURA_ALLOW_REGISTRATION: ${AURA_ALLOW_REGISTRATION:-}
       AURA_ORCHESTRATION_ENGINE: mastra
       AURA_TEST_MODEL_ROUTE: "1"
       VENUS_EVIDENCE_ENV: local
@@ -71,7 +75,6 @@ services:
       dockerfile: deploy/modular-monolith/Dockerfile.api
     environment:
       NODE_ENV: production
-      AURA_API_TOKEN: ${AURA_API_TOKEN:-aura-demo-token}
       MODE: worker
       DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
     depends_on:

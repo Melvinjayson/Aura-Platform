@@ -1,4 +1,8 @@
 import type { ChatMessage, TenantScope } from '@aura/contracts';
+import type {
+  FinanceApprovalRecord,
+  FinanceBriefRecord,
+} from '../finance/evidence.js';
 
 export interface ThreadRecord {
   id: string;
@@ -29,6 +33,22 @@ export interface EvidenceRepository {
     signoffs: Record<string, unknown>[];
   }>;
   listRuns(scope: TenantScope, limit?: number): Promise<Record<string, unknown>[]>;
+}
+
+/**
+ * Finance briefs and approvals live in the same `evidence_ledger` as agent runs. The repository
+ * exists to query the finance records by their versioned schema and deterministic brief id.
+ */
+export interface FinanceBriefRepository {
+  /** Idempotent: a replayed brief returns the stored record with `created: false`. */
+  saveBrief(
+    scope: TenantScope,
+    record: FinanceBriefRecord,
+  ): Promise<{ created: boolean; record: FinanceBriefRecord }>;
+  getBrief(scope: TenantScope, briefId: string): Promise<FinanceBriefRecord | null>;
+  listBriefs(scope: TenantScope, limit?: number): Promise<FinanceBriefRecord[]>;
+  appendApproval(scope: TenantScope, record: FinanceApprovalRecord): Promise<void>;
+  listApprovals(scope: TenantScope, briefId: string): Promise<FinanceApprovalRecord[]>;
 }
 
 export interface SpendReservationRecord {

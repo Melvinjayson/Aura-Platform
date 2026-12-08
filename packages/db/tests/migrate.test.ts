@@ -56,9 +56,11 @@ afterEach(() => {
 describe('@aura/db migrations', () => {
   it('ships the initial schema and a stable checksum', () => {
     const files = loadMigrations();
-    expect(files.map((file) => file.version)).toEqual(['0000_init']);
+    expect(files.map((file) => file.version)).toEqual(['0000_init', '0001_identity_and_finance']);
     expect(files[0]!.sql).toContain('CREATE TABLE IF NOT EXISTS threads');
     expect(files[0]!.sql).toContain('CREATE EXTENSION IF NOT EXISTS vector');
+    expect(files[1]!.sql).toContain('CREATE TABLE IF NOT EXISTS users');
+    expect(files[1]!.sql).toContain('CREATE TABLE IF NOT EXISTS tenant_memberships');
     expect(files[0]!.checksum).toMatch(/^[a-f0-9]{64}$/);
   });
 

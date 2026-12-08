@@ -3,18 +3,28 @@ import { NestFactory } from '@nestjs/core';
 import { migrateDatabase } from '@aura/db';
 import { PgBossQueueAdapter } from '@aura/infra';
 import { AppModule } from './app.module.js';
+import { resolveAuthMode } from './auth/auth-mode.js';
+import { assertSessionSecret } from './auth/session.js';
 
 function assertProductionSafety(): void {
-  const hasToken = (process.env.AURA_API_TOKEN ?? '').trim().length > 0;
-  if (process.env.NODE_ENV === 'production' && !hasToken) {
-    // Trusting scope headers from the network is a demo-only mode; refusing to boot is the only
-    // safe default because a deployed API without a token lets any caller choose its tenant.
-    throw new Error('AURA_API_TOKEN is required when NODE_ENV=production');
+  const mode = resolveAuthMode();
+  // Fail at boot in every mode, not on the first sign-in, when session auth is selected but the
+  // signing key is too weak to issue or verify a token.
+  if (mode === 'session') assertSessionSecret(process.env.AURA_SESSION_SECRET);
+  if (process.env.NODE_ENV === 'production') {
+    if (mode !== 'session') {
+      // Shared tokens and request-supplied scope let a caller name its own tenant. The only mode
+      // safe for external access resolves scope from a server-side membership row, so refuse boot.
+      throw new Error('AURA_SESSION_SECRET (at least 32 characters) is required when NODE_ENV=production');
+    }
+    if (!process.env.DATABASE_URL && !process.env.AURA_PGLITE_DIR) {
+      throw new Error('DATABASE_URL or AURA_PGLITE_DIR is required when NODE_ENV=production');
+    }
   }
-  if (!hasToken) {
+  if (mode !== 'session') {
     // eslint-disable-next-line no-console
     console.warn(
-      'AURA_API_TOKEN is not set: trusting tenant scope headers. Local demo only; set a token for shared environments.',
+      `Auth mode "${mode}": tenant scope is caller-supplied. Local demo only; set AURA_SESSION_SECRET for shared environments.`,
     );
   }
 }
@@ -38,8 +48,9 @@ async function runBootMigrations(): Promise<void> {
 }
 
 async function bootstrap() {
-  assertProductionSafety();
   const mode = process.env.MODE ?? 'api';
+  // A worker never serves authenticated HTTP, so it has no auth mode to enforce.
+  if (mode !== 'worker') assertProductionSafety();
 
   if (mode === 'worker') {
     const databaseUrl = process.env.DATABASE_URL;
@@ -56,7 +67,12 @@ async function bootstrap() {
   await runBootMigrations();
 
   const app = await NestFactory.create(AppModule);
-  app.enableCors();
+  // Comma-separated allowlist in shared deployments; local dev keeps the permissive default.
+  const allowedOrigins = (process.env.AURA_CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.enableCors(allowedOrigins.length > 0 ? { origin: allowedOrigins } : undefined);
   const port = Number(process.env.PORT ?? 4000);
   await app.listen(port, '0.0.0.0');
   // eslint-disable-next-line no-console

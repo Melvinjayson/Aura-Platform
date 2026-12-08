@@ -16,6 +16,7 @@ import {
 } from '@aura/contracts';
 import { assess, createValueAmendment, signoffStatement } from '@aura/domain';
 import { CurrentScope, TenantScopeGuard } from '../auth/tenant-scope.guard.js';
+import { resolveAuthMode } from '../auth/auth-mode.js';
 import { PlatformServices } from '../core/platform-services.js';
 
 @Controller('v1')
@@ -29,7 +30,7 @@ export class GovernanceController {
       ok: true,
       storage: this.services.storageMode,
       engines,
-      authMode: (process.env.AURA_API_TOKEN ?? '').trim().length > 0 ? 'token' : 'header',
+      authMode: resolveAuthMode(),
     };
   }
 
