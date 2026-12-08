@@ -22,11 +22,12 @@ This document defines the **evidence-led, incremental migration** from the Pytho
 Traffic and capabilities move only when **every gate** for a phase is green:
 
 ### Gate 1 — Phase 1 Foundation & Governance Parity (Current)
-- [x] **Byte-for-byte Semantic Core pinning**: `packages/semantic-core/contracts/` matches `upstream.json` SHAs (`c2227043...`, `9567d662...`, `88fabdaa...`).
+- [x] **Byte-for-byte Semantic Core pinning**: `packages/semantic-core/contracts/` matches `upstream.json` SHAs (`c2227043...`, `9567d662...`, `88fabdaa...`), and `tests/upstream-pin.test.ts` recomputes the git blob SHAs so drift fails CI.
 - [x] **Semantic Core parity suite**: `validate()`, `scopedView()`, and fail-closed `fetchContext()` pass 100% of fixture & adversarial tests.
 - [x] **Proprietary Domain parity**: `evaluateRoute()`, `assertWithinCaps()`, `RunAccumulator`, `createValueAmendment()`, `assess()`, and `signoffStatement()` pass regression tests.
 - [x] **Runtime Abstraction**: Both `MastraRuntimeAdapter` and `HermesBridgeRuntimeAdapter` satisfy `AgentRuntimePort` and switch via `AgentRuntimeRegistry`.
-- [x] **Tenant Isolation**: `TenantScopeGuard` + `assertTenantScope()` + Drizzle `(tenantId, workspaceId)` predicates block cross-tenant reads/writes.
+- [x] **Provider Abstraction**: Tier targets may name a provider and price; a single OpenAI-compatible executor reaches OpenRouter, Bedrock (including Amazon Ergo), vLLM/SGLang and Ollama without a vendor SDK. `runBenchmark()` compares candidates on identical tasks and acceptance criteria.
+- [x] **Tenant Isolation**: `TenantScopeGuard` + `assertTenantScope()` + Drizzle `(tenantId, workspaceId)` predicates block cross-tenant reads/writes; cross-tenant reads return `404` rather than leaking existence through a `500`.
 
 ### Gate 2 — Private Preview Shadow & Dual-Run Verification
 - [ ] Run `MastraRuntimeAdapter` alongside `HermesBridgeRuntimeAdapter` on private preview (`docker-compose.yml` + Postgres `pgvector`).

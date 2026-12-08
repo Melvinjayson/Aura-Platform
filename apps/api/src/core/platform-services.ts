@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { ChatMessage, RuntimeEngineId, TenantScope } from '@aura/contracts';
+import type { AgentTurnRequest, ChatMessage, RuntimeEngineId, TenantScope } from '@aura/contracts';
 import {
   AgentRuntimeRegistry,
   assertTenantScope,
   evaluateRoute,
   extractEvidenceRunId,
+  findModelPrice,
+  MODEL_PROVIDERS,
   type EvidenceRepository,
+  type ModelProvider,
+  type ModelRouteTarget,
   type ThreadRecord,
   type ThreadRepository,
 } from '@aura/domain';
@@ -15,7 +19,13 @@ import {
   DrizzleEvidenceRepository,
   DrizzleThreadRepository,
 } from '@aura/db';
-import { HermesBridgeRuntimeAdapter, MastraRuntimeAdapter } from '@aura/agent-core';
+import {
+  createOpenAiCompatibleExecutor,
+  HermesBridgeRuntimeAdapter,
+  MastraRuntimeAdapter,
+  type MastraModelExecutor,
+  type ReasoningEffort,
+} from '@aura/agent-core';
 import { DataFoundryHttpAdapter } from '@aura/infra';
 
 class InMemoryThreadRepository implements ThreadRepository {
@@ -121,6 +131,20 @@ class InMemoryEvidenceRepository implements EvidenceRepository {
   }
 }
 
+function providerFromEnv(key: string, fallback: ModelProvider): ModelProvider {
+  const raw = process.env[key];
+  return raw && (MODEL_PROVIDERS as readonly string[]).includes(raw)
+    ? (raw as ModelProvider)
+    : fallback;
+}
+
+function routeTarget(model: string, provider: ModelProvider): ModelRouteTarget {
+  const price = findModelPrice(model);
+  return price ? { model, provider, pricing: price } : { model, provider };
+}
+
+const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 @Injectable()
 export class PlatformServices {
   readonly threads: ThreadRepository;
@@ -145,28 +169,70 @@ export class PlatformServices {
     const defaultEngine =
       (process.env.AURA_ORCHESTRATION_ENGINE as RuntimeEngineId | undefined) ?? 'mastra';
     const testRouteEnabled = process.env.AURA_TEST_MODEL_ROUTE === '1';
+    const defaultProvider = providerFromEnv('AURA_DEFAULT_PROVIDER', 'openrouter');
 
-    const mastra = new MastraRuntimeAdapter({
-      resolveRoute: (req) =>
+    // One provider-neutral endpoint resolves to OpenRouter, Bedrock's OpenAI-compatible runtime,
+    // a self-hosted vLLM/SGLang server running Amazon Ergo, or Ollama. No vendor SDK required.
+    const modelBaseUrl = process.env.AURA_MODEL_BASE_URL?.trim();
+    const reasoningEffort = REASONING_EFFORTS.includes(
+      process.env.AURA_MODEL_REASONING_EFFORT as ReasoningEffort,
+    )
+      ? (process.env.AURA_MODEL_REASONING_EFFORT as ReasoningEffort)
+      : undefined;
+    const maxTokens = Number(process.env.AURA_MODEL_MAX_TOKENS ?? 4_096);
+    const liveExecutor = modelBaseUrl
+      ? createOpenAiCompatibleExecutor({
+          baseUrl: modelBaseUrl,
+          ...(process.env.AURA_MODEL_API_KEY
+            ? { apiKey: process.env.AURA_MODEL_API_KEY }
+            : {}),
+          maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 4_096,
+          tokenLimitParam:
+            process.env.AURA_MODEL_TOKEN_LIMIT_PARAM === 'max_completion_tokens'
+              ? 'max_completion_tokens'
+              : 'max_tokens',
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+        })
+      : undefined;
+
+    const demoExecutor: MastraModelExecutor = async ({ route, messages, onDelta }) => {
+      const lastUser = messages[messages.length - 1]?.content ?? '';
+      const text = `[demo:${route.label}] Processed governed turn (${lastUser.slice(0, 80)})`;
+      onDelta(text);
+      return { text, inputTokens: 64, outputTokens: 24 };
+    };
+
+    const mastraDefinition = {
+      resolveRoute: (req: AgentTurnRequest) =>
         evaluateRoute({
           config: {
+            defaultProvider,
             tiers: {
-              default: process.env.AURA_DEFAULT_MODEL ?? 'openrouter/anthropic/claude-sonnet-4',
-              fallback: process.env.AURA_FALLBACK_MODEL ?? 'openrouter/z-ai/glm-4.5-air',
-              reasoning: process.env.AURA_REASONING_MODEL ?? 'openrouter/anthropic/claude-opus-4',
+              default: routeTarget(
+                process.env.AURA_DEFAULT_MODEL ?? 'openrouter/anthropic/claude-sonnet-4',
+                defaultProvider,
+              ),
+              fallback: routeTarget(
+                process.env.AURA_FALLBACK_MODEL ?? 'openrouter/z-ai/glm-4.5-air',
+                providerFromEnv('AURA_FALLBACK_PROVIDER', defaultProvider),
+              ),
+              reasoning: routeTarget(
+                process.env.AURA_REASONING_MODEL ?? 'openrouter/anthropic/claude-opus-4',
+                providerFromEnv('AURA_REASONING_PROVIDER', defaultProvider),
+              ),
             },
             testRouteEnabled,
-            testRouteModel: process.env.AURA_TEST_MODEL ?? 'openrouter/free',
+            testRouteModel: routeTarget(
+              process.env.AURA_TEST_MODEL ?? 'openrouter/free',
+              providerFromEnv('AURA_TEST_PROVIDER', defaultProvider),
+            ),
           },
           tier: req.tier,
         }),
-      executor: async ({ route, messages, onDelta }) => {
-        const lastUser = messages[messages.length - 1]?.content ?? '';
-        const text = `[${route.label}] Processed governed turn (${lastUser.slice(0, 80)})`;
-        onDelta(text);
-        return { text, inputTokens: 64, outputTokens: 24 };
-      },
-    });
+      executor: liveExecutor ?? demoExecutor,
+    };
+
+    const mastra = new MastraRuntimeAdapter(mastraDefinition);
 
     const hermes = new HermesBridgeRuntimeAdapter({
       baseUrl: process.env.HERMES_GATEWAY_URL ?? 'http://127.0.0.1:8787',

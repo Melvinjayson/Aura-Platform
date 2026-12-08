@@ -6,7 +6,9 @@ import {
   assertWithinCaps,
   calculateTokenCostUsd,
   createValueAmendment,
+  estimateRouteCostUsd,
   evaluateRoute,
+  findModelPrice,
   RouteRefused,
   RunAccumulator,
   signoffStatement,
@@ -30,6 +32,37 @@ describe('@aura/domain', () => {
       budgetAuthorizer: () => true,
     });
     expect(paid.model).toBe('anthropic/claude-sonnet-4');
+  });
+
+  it('routes to a declared provider (Amazon Ergo on Bedrock) and prices it without weakening fail-closed policy', () => {
+    const ergo = findModelPrice('global.amazon.ergo-1.0');
+    expect(ergo).toBeDefined();
+
+    const config = {
+      defaultProvider: 'openrouter' as const,
+      tiers: {
+        reasoning: {
+          model: ergo!.modelId,
+          provider: ergo!.provider,
+          pricing: ergo!,
+        },
+      },
+    };
+
+    expect(() => evaluateRoute({ config, tier: 'reasoning' })).toThrow(RouteRefused);
+
+    const route = evaluateRoute({
+      config,
+      tier: 'reasoning',
+      budgetAuthorizer: () => true,
+    });
+    expect(route.provider).toBe('bedrock');
+    expect(route.model).toBe('global.amazon.ergo-1.0');
+    expect(route.paid).toBe(true);
+    // 20k input @ $1/M + 3k output @ $3/M
+    expect(estimateRouteCostUsd(route, 20_000, 3_000)).toBeCloseTo(0.029, 10);
+    // An unpriced route is unknown, not free.
+    expect(estimateRouteCostUsd({}, 20_000, 3_000)).toBeNull();
   });
 
   it('enforces spend caps and calculates token cost', () => {

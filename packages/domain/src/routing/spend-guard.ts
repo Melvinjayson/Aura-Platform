@@ -15,6 +15,19 @@ export function calculateTokenCostUsd(
   );
 }
 
+/**
+ * Cost of a completed turn in USD, or `null` when the route carries no price.
+ * Callers must treat `null` as "unknown", never as free, so spend guards stay fail-closed.
+ */
+export function estimateRouteCostUsd(
+  route: { pricing?: TokenPricingRate },
+  inputTokens: number,
+  outputTokens: number,
+): number | null {
+  if (!route.pricing) return null;
+  return calculateTokenCostUsd(route.pricing, inputTokens, outputTokens);
+}
+
 export function assertWithinCaps(params: {
   chatSpentUsd: number;
   daySpentUsd: number;

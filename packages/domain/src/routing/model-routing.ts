@@ -1,5 +1,22 @@
+import type { TokenPricingRate } from './spend-guard.js';
+
 export const TIERS = ['default', 'fallback', 'reasoning'] as const;
 export type RoutingTier = (typeof TIERS)[number] | 'test';
+
+/**
+ * A route target names the model and, optionally, where it is served and what it costs.
+ * Plain strings stay supported so existing deployments keep working unchanged.
+ */
+export const MODEL_PROVIDERS = ['openrouter', 'bedrock', 'openai-compatible', 'local'] as const;
+export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
+
+export interface ModelRouteTarget {
+  model: string;
+  provider?: ModelProvider;
+  pricing?: TokenPricingRate;
+}
+
+export type ModelRouteEntry = string | ModelRouteTarget;
 
 export const TIER_LABELS: Record<RoutingTier, string> = {
   default: 'Routine',
@@ -37,9 +54,11 @@ export class RouteRefused extends Error {
 }
 
 export interface ModelRouteConfig {
-  tiers: Partial<Record<'default' | 'fallback' | 'reasoning', string>>;
-  testRouteModel?: string;
+  tiers: Partial<Record<'default' | 'fallback' | 'reasoning', ModelRouteEntry>>;
+  testRouteModel?: ModelRouteEntry;
   testRouteEnabled?: boolean;
+  /** Provider for entries that do not name one. Defaults to OpenRouter for compatibility. */
+  defaultProvider?: ModelProvider;
 }
 
 export interface EvaluatedRoute {
@@ -48,14 +67,33 @@ export interface EvaluatedRoute {
   paid: boolean;
   provider: string;
   label: string;
+  pricing?: TokenPricingRate;
 }
 
 export type BudgetAuthorizer = (route: EvaluatedRoute) => boolean;
+
+function resolveTarget(
+  entry: ModelRouteEntry,
+  defaultProvider: ModelProvider,
+): { model: string; provider: ModelProvider; pricing?: TokenPricingRate } {
+  if (typeof entry === 'string') {
+    return { model: entry, provider: defaultProvider };
+  }
+  return {
+    model: entry.model,
+    provider: entry.provider ?? defaultProvider,
+    pricing: entry.pricing,
+  };
+}
 
 /**
  * Mirrors `tools/aura_model_routing.py`:
  * Paid tiers stay refused unless an authoritative budget authorizer explicitly approves them.
  * Test route is off unless `testRouteEnabled` is explicitly true.
+ *
+ * Adding a provider (for example Amazon Ergo on Bedrock, or a self-hosted vLLM endpoint)
+ * is a configuration change, not an architecture change: the domain keeps deciding *whether*
+ * a route may run, never *how* a provider streams tokens.
  */
 export function evaluateRoute(params: {
   config: ModelRouteConfig;
@@ -63,31 +101,36 @@ export function evaluateRoute(params: {
   budgetAuthorizer?: BudgetAuthorizer;
 }): EvaluatedRoute {
   const { config, tier, budgetAuthorizer } = params;
+  const defaultProvider = config.defaultProvider ?? 'openrouter';
 
   if (tier === 'test') {
     if (!config.testRouteEnabled || !config.testRouteModel) {
       throw new RouteRefused('test_route_off');
     }
+    const target = resolveTarget(config.testRouteModel, defaultProvider);
     return {
       tier: 'test',
-      model: config.testRouteModel,
+      model: target.model,
       paid: false,
-      provider: 'openrouter',
-      label: `${TIER_LABELS.test} · ${config.testRouteModel}`,
+      provider: target.provider,
+      label: `${TIER_LABELS.test} · ${target.model}`,
+      ...(target.pricing ? { pricing: target.pricing } : {}),
     };
   }
 
-  const model = config.tiers[tier];
-  if (!model) {
+  const entry = config.tiers[tier];
+  if (!entry) {
     throw new RouteRefused('model_unavailable');
   }
 
+  const target = resolveTarget(entry, defaultProvider);
   const candidate: EvaluatedRoute = {
     tier,
-    model,
+    model: target.model,
     paid: true,
-    provider: 'openrouter',
-    label: `${TIER_LABELS[tier]} · ${model}`,
+    provider: target.provider,
+    label: `${TIER_LABELS[tier]} · ${target.model}`,
+    ...(target.pricing ? { pricing: target.pricing } : {}),
   };
 
   if (!budgetAuthorizer) {

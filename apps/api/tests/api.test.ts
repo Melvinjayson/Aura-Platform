@@ -48,11 +48,14 @@ describe('@aura/api Modular Monolith E2E', () => {
     expect(threadRes.status).toBe(201);
     const thread = (await threadRes.json()) as { id: string };
 
-    // Cross-tenant access must fail
+    // Cross-tenant access must fail without confirming that the thread exists
     const crossRes = await fetch(`${baseUrl}/v1/threads/${thread.id}/messages`, {
       headers: tenantB,
     });
-    expect(crossRes.status).toBe(500); // TenantIsolationError
+    expect(crossRes.status).toBe(404);
+    const crossBody = await crossRes.text();
+    expect(crossBody).not.toContain('tenant-a');
+    expect(crossBody).not.toContain('ws-1');
 
     // Stream a turn on test tier
     const streamRes = await fetch(`${baseUrl}/v1/threads/${thread.id}/messages/stream`, {
