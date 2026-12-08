@@ -60,13 +60,6 @@ export class ThreadsController {
     if (!thread) throw new NotFoundException('Thread not found');
 
     const history = await this.services.threads.getMessages(scope, threadId);
-    const now = new Date().toISOString();
-    await this.services.threads.appendMessage(scope, threadId, {
-      id: randomUUID(),
-      role: 'user',
-      content: parsed.data.prompt,
-      createdAt: now,
-    });
 
     let semanticContext:
       | {
@@ -98,9 +91,22 @@ export class ThreadsController {
       };
     }
 
+    // Persist the user turn only after every fail-closed gate above has passed. A DataFoundry
+    // rejection must not leave a message that has no answer and no evidence record.
+    await this.services.threads.appendMessage(scope, threadId, {
+      id: randomUUID(),
+      role: 'user',
+      content: parsed.data.prompt,
+      createdAt: new Date().toISOString(),
+    });
+
     const runId = randomUUID().replace(/-/g, '');
     const acc = new RunAccumulator(threadId, { recordId: runId });
     const adapter = this.services.runtimes.resolve(parsed.data.engine);
+
+    const abort = new AbortController();
+    // A browser that navigates away should stop provider spend, not let the turn run to completion.
+    res.on('close', () => abort.abort());
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -120,6 +126,7 @@ export class ThreadsController {
         (event) => {
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         },
+        abort.signal,
       );
 
       acc.addApiSuccess({

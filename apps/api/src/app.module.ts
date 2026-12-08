@@ -3,10 +3,11 @@ import { APP_FILTER } from '@nestjs/core';
 import { PlatformServices } from './core/platform-services.js';
 import { TenantIsolationFilter } from './core/tenant-isolation.filter.js';
 import { GovernanceController } from './modules/governance.controller.js';
+import { FinanceController } from './modules/finance.controller.js';
 import { ThreadsController } from './modules/threads.controller.js';
 
 @Module({
-  controllers: [ThreadsController, GovernanceController],
+  controllers: [ThreadsController, GovernanceController, FinanceController],
   providers: [
     PlatformServices,
     { provide: APP_FILTER, useClass: TenantIsolationFilter },

@@ -28,6 +28,11 @@ Traffic and capabilities move only when **every gate** for a phase is green:
 - [x] **Runtime Abstraction**: Both `MastraRuntimeAdapter` and `HermesBridgeRuntimeAdapter` satisfy `AgentRuntimePort` and switch via `AgentRuntimeRegistry`.
 - [x] **Provider Abstraction**: Tier targets may name a provider and price; a single OpenAI-compatible executor reaches OpenRouter, Bedrock (including Amazon Ergo), vLLM/SGLang and Ollama without a vendor SDK. `runBenchmark()` compares candidates on identical tasks and acceptance criteria.
 - [x] **Tenant Isolation**: `TenantScopeGuard` + `assertTenantScope()` + Drizzle `(tenantId, workspaceId)` predicates block cross-tenant reads/writes; cross-tenant reads return `404` rather than leaking existence through a `500`.
+- [x] **Production build path**: package `exports` resolve to `dist` (source only under the `development` condition), `pnpm --filter "@aura/api..." run build` builds in dependency order, and the built `dist/main.js` boots.
+- [x] **Database bootstrap**: forward-only checksummed migrations in `packages/db/migrations/`, a one-shot `migrate` Compose service, and optional `AURA_AUTO_MIGRATE=1` boot migration.
+- [x] **Demo auth**: `AURA_API_TOKEN` bearer auth plus mandatory scope headers, with a production boot refusal when no token is configured.
+- [x] **Finance wedge**: deterministic money/CSV/reconciliation/forecast/brief engine in `packages/domain/src/finance/`, exposed at `POST /v1/finance/reconcile`, with row-level provenance.
+- [x] **Evidence UI**: web console covers chat, finance brief, evidence list, value amendment and sign-off.
 
 ### Gate 2 — Private Preview Shadow & Dual-Run Verification
 - [ ] Run `MastraRuntimeAdapter` alongside `HermesBridgeRuntimeAdapter` on private preview (`docker-compose.yml` + Postgres `pgvector`).

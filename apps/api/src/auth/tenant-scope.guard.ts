@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   CanActivate,
   createParamDecorator,
@@ -7,6 +8,25 @@ import {
 } from '@nestjs/common';
 import { TenantScopeSchema, type TenantScope } from '@aura/contracts';
 
+function sameSecret(expected: string, presented: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(presented, 'utf8');
+  // timingSafeEqual throws on length mismatch, which would leak the secret length.
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Resolves the tenant scope for a request.
+ *
+ * Two modes, both fail-closed:
+ *   1. `AURA_API_TOKEN` set: the caller must send `Authorization: Bearer <token>` AND the scope
+ *      headers. Use this for any shared or internet-reachable deployment.
+ *   2. `AURA_API_TOKEN` unset: scope headers are trusted (local demo / test only). `main.ts`
+ *      refuses to boot with this mode when `NODE_ENV=production`.
+ *
+ * The scope itself always comes from validated headers rather than a request body, so a body
+ * field can never widen a tenant's reach.
+ */
 @Injectable()
 export class TenantScopeGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -19,6 +39,17 @@ export class TenantScopeGuard implements CanActivate {
       const val = req.headers[name];
       return Array.isArray(val) ? val[0] : val;
     };
+
+    const expectedToken = process.env.AURA_API_TOKEN?.trim() ?? '';
+    if (expectedToken.length > 0) {
+      const authorization = header('authorization') ?? '';
+      const presented = authorization.startsWith('Bearer ')
+        ? authorization.slice('Bearer '.length).trim()
+        : '';
+      if (presented.length === 0 || !sameSecret(expectedToken, presented)) {
+        throw new UnauthorizedException('Missing or invalid API token');
+      }
+    }
 
     const parsed = TenantScopeSchema.safeParse({
       tenantId: header('x-aura-tenant-id'),

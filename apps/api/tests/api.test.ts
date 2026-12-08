@@ -92,5 +92,32 @@ describe('@aura/api Modular Monolith E2E', () => {
     const assessment = (await assessRes.json()) as { grade: string; timeSavedMinutes: { value: number } };
     expect(assessment.grade).toBe('value_claim_ready');
     expect(assessment.timeSavedMinutes.value).toBe(30);
+
+    // Deterministic finance reconciliation + brief (no model involved)
+    const financeRes = await fetch(`${baseUrl}/v1/finance/reconcile`, {
+      method: 'POST',
+      headers: tenantA,
+      body: JSON.stringify({
+        baseCurrency: 'EUR',
+        ledgerCsv:
+          'id,date,description,amount\nL1,2026-01-01,Rent,-1000.00\nL2,2026-01-05,Client,500.00\nL3,2026-01-09,Unmatched,25.00',
+        bankCsv:
+          'id,date,description,amount\nB1,2026-01-02,Rent,-1000.00\nB2,2026-01-04,Client,500.00\nB3,2026-01-20,Fee,9.99',
+        includeBrief: true,
+        openingBalanceMinor: 100000,
+        monthlyNetFlowsMinor: [-120000, 50000],
+        period: '2026-01',
+      }),
+    });
+    expect(financeRes.status).toBe(201);
+    const finance = (await financeRes.json()) as {
+      reconciliation: { summary: { matchedCount: number; unmatchedLedgerAmountMinor: number } };
+      brief: { figures: Array<{ id: string; valueMinor: number; sourceRowRefs: string[] }> };
+    };
+    expect(finance.reconciliation.summary.matchedCount).toBe(2);
+    expect(finance.reconciliation.summary.unmatchedLedgerAmountMinor).toBe(2500);
+    const ledgerTotal = finance.brief.figures.find((figure) => figure.id === 'ledger_total');
+    expect(ledgerTotal?.valueMinor).toBe(-47500);
+    expect(ledgerTotal?.sourceRowRefs).toEqual(['L1', 'L2', 'L3']);
   });
 });

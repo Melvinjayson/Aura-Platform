@@ -15,32 +15,70 @@ services:
       timeout: 5s
       retries: 10
 
+  # Forward-only, checksummed migrations. Runs once per `compose up`; an already-migrated database
+  # reports "schema up to date" and exits 0, so the API can safely wait for completion.
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/modular-monolith/Dockerfile.api
+    command: ["node", "packages/db/dist/migrate-cli.js"]
+    environment:
+      DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ../..
       dockerfile: deploy/modular-monolith/Dockerfile.api
     environment:
+      NODE_ENV: production
       PORT: "4000"
       DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
+      # Demo default only. Set AURA_API_TOKEN in the environment for any shared deployment;
+      # the API refuses to boot with NODE_ENV=production and no token.
+      AURA_API_TOKEN: ${AURA_API_TOKEN:-aura-demo-token}
       AURA_ORCHESTRATION_ENGINE: mastra
       AURA_TEST_MODEL_ROUTE: "1"
       VENUS_EVIDENCE_ENV: local
+      # Set these to route real traffic through the governed OpenAI-compatible executor.
+      # AURA_MODEL_BASE_URL: https://openrouter.ai/api/v1
+      # AURA_MODEL_API_KEY: ${AURA_MODEL_API_KEY}
+      # AURA_DEFAULT_PROVIDER: openrouter
     ports:
       - "4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   worker:
     build:
       context: ../..
       dockerfile: deploy/modular-monolith/Dockerfile.api
     environment:
+      NODE_ENV: production
+      AURA_API_TOKEN: ${AURA_API_TOKEN:-aura-demo-token}
       MODE: worker
       DATABASE_URL: postgres://aura:aura_dev_password@postgres:5432/aura
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build:

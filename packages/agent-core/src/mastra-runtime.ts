@@ -30,15 +30,12 @@ export class MastraRuntimeAdapter implements AgentRuntimePort {
   readonly engineId = 'mastra' as const;
   readonly capabilities: RuntimeCapabilities = {
     streaming: true,
-    hitlSuspendResume: true,
+    // No suspend path exists yet: the executor always runs to completion, so advertising
+    // suspend/resume would make callers wait for an approval that can never arrive.
+    hitlSuspendResume: false,
     mcpTools: true,
     promptCacheStable: true,
   };
-
-  private readonly pendingApprovals = new Map<
-    string,
-    { resolve: (approved: boolean) => void }
-  >();
 
   constructor(private readonly options: MastraRuntimeOptions) {}
 
@@ -103,11 +100,10 @@ export class MastraRuntimeAdapter implements AgentRuntimePort {
     requestId: string;
     approved: boolean;
   }): Promise<void> {
-    const pending = this.pendingApprovals.get(`${params.runId}:${params.requestId}`);
-    if (pending) {
-      this.pendingApprovals.delete(`${params.runId}:${params.requestId}`);
-      pending.resolve(params.approved);
-    }
+    throw new Error(
+      `Mastra runtime does not suspend turns (run ${params.runId}, request ${params.requestId}); ` +
+        'nothing to resume',
+    );
   }
 
   async health() {

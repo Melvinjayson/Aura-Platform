@@ -234,11 +234,17 @@ export class PlatformServices {
 
     const mastra = new MastraRuntimeAdapter(mastraDefinition);
 
-    const hermes = new HermesBridgeRuntimeAdapter({
-      baseUrl: process.env.HERMES_GATEWAY_URL ?? 'http://127.0.0.1:8787',
-    });
+    const hermesUrl = process.env.HERMES_GATEWAY_URL?.trim();
+    // The Hermes bridge endpoints are not part of the Python gateway yet. Registering the adapter
+    // unconditionally would offer an engine that can only fail mid-turn, so it is opt-in.
+    const hermes = hermesUrl
+      ? new HermesBridgeRuntimeAdapter({ baseUrl: hermesUrl })
+      : null;
 
-    this.runtimes = new AgentRuntimeRegistry(defaultEngine, [mastra, hermes]);
+    this.runtimes = new AgentRuntimeRegistry(
+      defaultEngine,
+      hermes ? [mastra, hermes] : [mastra],
+    );
 
     const dfToken = process.env.REVETA_AURA_SEMANTIC_TOKEN ?? '';
     this.dataFoundry =

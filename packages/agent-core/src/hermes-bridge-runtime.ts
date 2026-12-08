@@ -14,7 +14,9 @@ export class HermesBridgeRuntimeAdapter implements AgentRuntimePort {
   readonly engineId = 'hermes' as const;
   readonly capabilities: RuntimeCapabilities = {
     streaming: true,
-    hitlSuspendResume: true,
+    // The Python gateway does not expose a suspend/resume endpoint yet; see the bridge routes in
+    // docs/architecture/MODULAR_MONOLITH_MIGRATION.md before advertising this.
+    hitlSuspendResume: false,
     mcpTools: true,
     promptCacheStable: true,
   };

@@ -29,6 +29,7 @@ export class GovernanceController {
       ok: true,
       storage: this.services.storageMode,
       engines,
+      authMode: (process.env.AURA_API_TOKEN ?? '').trim().length > 0 ? 'token' : 'header',
     };
   }
 

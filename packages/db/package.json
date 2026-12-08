@@ -7,14 +7,20 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "development": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "migrate": "node dist/migrate-cli.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "check": "pnpm run typecheck"
+    "test": "vitest run",
+    "check": "pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
     "@aura/contracts": "workspace:*",
@@ -25,6 +31,7 @@
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/pg": "^8.11.11",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
   }
 }

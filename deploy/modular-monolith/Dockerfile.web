@@ -1,4 +1,4 @@
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 RUN corepack enable && corepack prepare pnpm@12.15.0 --activate
 WORKDIR /app
 
@@ -6,8 +6,10 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY packages/contracts ./packages/contracts
 COPY apps/web ./apps/web
 
-RUN pnpm install --filter @aura/web... --frozen-lockfile
-RUN pnpm --filter @aura/web run build
+RUN pnpm install --filter @aura/web... --frozen-lockfile --trust-lockfile
+# `...` builds @aura/contracts too: the package exports dist, and `next build` runs in production
+# mode, where the development condition does not apply.
+RUN pnpm --filter @aura/web... run build
 
 EXPOSE 3000
 CMD ["node", "apps/web/.next/standalone/apps/web/server.js"]
