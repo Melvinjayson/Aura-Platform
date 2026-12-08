@@ -120,6 +120,7 @@ cannot silently accept a caller-chosen tenant. `/v1/health` reports the active `
 | `@aura/infra` typecheck | clean (no tests) |
 | `@aura/api` typecheck + E2E | clean · **5 passed** (2 files) |
 | `@aura/web` typecheck | clean |
+| `@aura/web` production build | Next 15.5.29 build succeeded; `apps/web/.next/standalone/apps/web/server.js` exists |
 | `pnpm --filter "@aura/api..." run build` | succeeded, 7 workspace projects |
 | Built-server smoke (memory storage, `NODE_ENV=production`) | health `authMode=token`; no token → `401`; finance reconcile → `201` with 2 matches |
 
@@ -161,6 +162,7 @@ pnpm -C apps/api run test                  # 5
 
 # production build, in dependency order
 pnpm --filter "@aura/api..." run build
+pnpm -C apps/web run build                 # Next standalone output
 ```
 
 ### 3.3 Smoke-test the built API without a database
