@@ -54,4 +54,18 @@ describe('reveta.semantic contract pin', () => {
       .sort();
     expect(onDisk).toEqual(Object.keys(pin.files).sort());
   });
+
+  // Both runtimes consume the snapshot by version, not by file position: the vendored registry, the
+  // fixture a consumer replays, and the pin that names the upstream commit must all agree, or Aura
+  // would accept a snapshot DataFoundry never served under that contract version.
+  it('keeps the registry, fixture and pin on one snapshot version', () => {
+    const registry = JSON.parse(readFileSync(`${contractsDir}registry.json`, 'utf8')) as {
+      version: string;
+    };
+    const fixture = JSON.parse(readFileSync(`${contractsDir}fixture.json`, 'utf8')) as {
+      version: string;
+    };
+    expect(registry.version).toBe(pin.version);
+    expect(fixture.version).toBe(pin.version);
+  });
 });

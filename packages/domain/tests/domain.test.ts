@@ -85,9 +85,13 @@ describe('@aura/domain', () => {
 
   it('grades live venus-evidence runs and detects post-signoff tampering', () => {
     const acc = new RunAccumulator('sess-1');
-    acc.addApiSuccess({ model: 'm1', provider: 'openrouter', inputTokens: 100, outputTokens: 50 });
+    acc.addApiSuccess({
+      model: 'm1',
+      provider: 'openrouter',
+      usage: { input_tokens: 100, output_tokens: 50 },
+    });
     const raw = acc.finalize({
-      status: 'completed',
+      completed: true,
       durationMs: 1200,
       tenantId: 't1',
       workspaceId: 'w1',

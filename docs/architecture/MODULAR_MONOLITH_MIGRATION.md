@@ -36,7 +36,7 @@ Traffic and capabilities move only when **every gate** for a phase is green:
 
 ### Gate 2 — Private Preview Shadow & Dual-Run Verification
 - [ ] Run `MastraRuntimeAdapter` alongside `HermesBridgeRuntimeAdapter` on private preview (`docker-compose.yml` + Postgres `pgvector`).
-- [ ] Verify `venus.evidence.v1` + `venus.run_event.v1` parity between Python `plugins/venus-evidence` and TypeScript `@aura/domain`.
+- [x] **Venus evidence parity**: `venus.evidence.v1` is one canonical shape. `plugins/venus-evidence/evidence.py` owns it; `@aura/domain` emits the same record, and the shared golden record `packages/contracts/evidence/venus-evidence.v1.json` is asserted by both `tests/plugins/test_venus_evidence_parity.py` and `packages/domain/tests/venus-evidence-parity.test.ts`, plus a strict Zod schema in `@aura/contracts`.
 - [ ] Confirm prompt-cache hit stability (byte-identical `AURA_SYSTEM_PROMPT` across multi-turn conversations).
 - [ ] Zero P0/P1 regressions over 7 days of private preview traffic.
 

@@ -97,6 +97,179 @@ export const ValueAmendmentInputSchema = z.object({
 });
 export type ValueAmendmentInput = z.infer<typeof ValueAmendmentInputSchema>;
 
+// Canonical `venus.evidence.v1` record. The Hermes plugin (plugins/venus-evidence/evidence.py) and
+// @aura/domain both emit this shape; the shared golden record in packages/contracts/evidence/ is
+// asserted against both producers, so neither can drift into a second semantic authority.
+const NullableIntegerSchema = z.union([z.number().int().nonnegative(), z.null()]);
+const DecimalStringSchema = z.string().regex(/^\d+(?:\.\d+)?$/);
+
+export const VenusEvidenceSchema = z
+  .object({
+    schema: z.literal('venus.evidence.v1'),
+    record_id: z.string().regex(/^[0-9a-f]{32}$/),
+    session_id: z.string().max(128),
+    tenant_id: KeySchema.optional(),
+    workspace_id: KeySchema.optional(),
+    task_id: z.string().max(128),
+    turn_id: z.string().max(128),
+    platform: z.string().max(32),
+    model: z.string().max(128),
+    provenance: z
+      .object({
+        source: z.enum(['measured_runtime', 'fixture']),
+        plugin: z.literal('venus-evidence'),
+        plugin_version: z.literal('0.1.0'),
+        started_at: z.string().datetime({ offset: false }),
+        ended_at: z.string().datetime({ offset: false }),
+        recorded_at: z.string().datetime({ offset: false }),
+      })
+      .strict(),
+    outcome: z
+      .object({
+        status: RunOutcomeStatusSchema,
+        exit_reason: z.string().max(32).nullable(),
+        duration_ms: z.number().int().nonnegative(),
+      })
+      .strict(),
+    api: z
+      .object({
+        attempts: z.number().int().nonnegative(),
+        succeeded: z.number().int().nonnegative(),
+        errors: z.number().int().nonnegative(),
+        retries: z.number().int().nonnegative(),
+        latency_ms_total: z.number().int().nonnegative(),
+        latency_ms_max: z.number().int().nonnegative(),
+      })
+      .strict(),
+    tokens: z
+      .object({
+        input: z.number().int().nonnegative(),
+        output: z.number().int().nonnegative(),
+        cache_read: z.number().int().nonnegative(),
+        cache_write: z.number().int().nonnegative(),
+        reasoning: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+        calls_without_usage: z.number().int().nonnegative(),
+        complete: z.boolean(),
+      })
+      .strict(),
+    cost: z
+      .object({
+        amount_usd: DecimalStringSchema.nullable(),
+        status: z.enum(['reported', 'estimated', 'included', 'unknown']),
+        source: z.string(),
+      })
+      .strict(),
+    tools: z
+      .object({
+        total: z.number().int().nonnegative(),
+        success: z.number().int().nonnegative(),
+        error: z.number().int().nonnegative(),
+        denied: z.number().int().nonnegative(),
+        blocked: z.number().int().nonnegative(),
+        calls: z.array(
+          z
+            .object({
+              name: z.string().max(128),
+              outcome: z.enum(['success', 'error', 'denied', 'blocked']),
+              duration_ms: NullableIntegerSchema,
+            })
+            .strict(),
+        ),
+        dropped: z.number().int().nonnegative(),
+      })
+      .strict(),
+    approvals: z
+      .object({
+        total: z.number().int().nonnegative(),
+        wait_ms_total: z.number().int().nonnegative(),
+        events: z.array(
+          z
+            .object({
+              kind: z.string().max(32),
+              outcome: z.string().max(32),
+              wait_ms: NullableIntegerSchema,
+            })
+            .strict(),
+        ),
+        dropped: z.number().int().nonnegative(),
+      })
+      .strict(),
+    route_suggestions: z
+      .object({
+        items: z.array(
+          z
+            .object({
+              route: z.enum(['conversation', 'clarify', 'tool']),
+              confidence: z.number().min(0).max(1).nullable(),
+              source: z.string().max(48),
+              provisional: z.literal(true),
+              at: z.string().datetime({ offset: false }),
+            })
+            .strict(),
+        ),
+        dropped: z.number().int().nonnegative(),
+      })
+      .strict(),
+    value: z
+      .object({
+        baseline_minutes: z.number().nonnegative().nullable(),
+        human_review_minutes: z.number().nonnegative().nullable(),
+        delivery_cost: DecimalStringSchema.nullable(),
+        comparison_method: ComparisonMethodSchema.nullable(),
+        savings_minutes: z.union([z.number(), z.literal('unknown')]),
+        savings_status: z.enum(['computed', 'unknown']),
+        supplied_by: z.enum(['human']).nullable(),
+      })
+      .strict(),
+    buffer: z
+      .object({
+        dropped_events: z.number().int().nonnegative(),
+        dropped_records: z.number().int().nonnegative(),
+        unattributed_events: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type VenusEvidence = z.infer<typeof VenusEvidenceSchema>;
+
+export const VenusEvidenceAmendmentSchema = z
+  .object({
+    schema: z.literal('venus.evidence.amendment.v1'),
+    record_id: z.string().regex(/^[0-9a-f]{32}$/),
+    amends_record_id: z.string().regex(/^[0-9a-f]{32}$/),
+    session_id: z.string(),
+    fields: z
+      .object({
+        baseline_minutes: DecimalStringSchema.optional(),
+        human_review_minutes: DecimalStringSchema.optional(),
+        delivery_cost: DecimalStringSchema.optional(),
+        comparison_method: ComparisonMethodSchema.optional(),
+      })
+      .strict(),
+    value: z
+      .object({
+        baseline_minutes: z.number().nonnegative().nullable(),
+        human_review_minutes: z.number().nonnegative().nullable(),
+        delivery_cost: DecimalStringSchema.nullable(),
+        comparison_method: ComparisonMethodSchema.nullable(),
+        savings_minutes: z.union([z.number(), z.literal('unknown')]),
+        savings_status: z.enum(['computed', 'unknown']),
+        supplied_by: z.enum(['human']).nullable(),
+      })
+      .strict(),
+    provenance: z
+      .object({
+        source: z.literal('human_input'),
+        plugin: z.literal('venus-evidence'),
+        plugin_version: z.literal('0.1.0'),
+        recorded_at: z.string().datetime({ offset: false }),
+      })
+      .strict(),
+  })
+  .strict();
+export type VenusEvidenceAmendment = z.infer<typeof VenusEvidenceAmendmentSchema>;
+
 // ── Data Foundry Sign-Off & Context Query DTOs ───────────────────────────────────────────────
 
 export const SignoffRequestSchema = z.object({

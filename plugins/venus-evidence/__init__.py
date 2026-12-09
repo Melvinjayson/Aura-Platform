@@ -109,8 +109,8 @@ class EvidenceRecorder:
                 completed=kw.get("completed"), failed=kw.get("failed"), interrupted=kw.get("interrupted"),
                 turn_exit_reason=kw.get("turn_exit_reason"), task_id=kw.get("task_id"),
                 turn_id=kw.get("turn_id"), value_inputs=self._values.pop(session_id, None),
-                dropped_records=self._dropped_records + self._pending.dropped, estimator=self.estimator)
-            record["buffer"]["unattributed_events"] = self._unattributed
+                dropped_records=self._dropped_records + self._pending.dropped,
+                unattributed_events=self._unattributed, estimator=self.estimator)
             if not record["model"]:
                 record["model"] = ev.safe_name(kw.get("model"))
             self._write(record)

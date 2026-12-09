@@ -248,12 +248,14 @@ def _cost_block(routes: dict, estimator: CostEstimator) -> dict:
 class RunAccumulator:
     """Aggregates one run's observer events into a metadata-only record."""
 
-    def __init__(self, session_id: str, *, source: str = "measured_runtime", now: Optional[float] = None):
+    def __init__(self, session_id: str, *, source: str = "measured_runtime", now: Optional[float] = None,
+                 record_id: Optional[str] = None):
         if source not in SOURCES:
             raise ValueError(f"unknown evidence source: {source!r}")
         self.session_id = safe_name(session_id)
         self.source = source
         self.started_at = now if now is not None else time.time()
+        self.record_id = record_id or uuid.uuid4().hex
         self.last_seen = time.monotonic()
         self.api_ok = self.api_errors = self.api_retries = 0
         self.latency_ms_total = self.latency_ms_max = 0
@@ -341,12 +343,13 @@ class RunAccumulator:
     def finalize(self, *, completed: Any = None, failed: Any = None, interrupted: Any = None,
                  turn_exit_reason: Any = None, task_id: Any = "", turn_id: Any = "",
                  value_inputs: Optional[dict] = None, dropped_records: int = 0,
+                 unattributed_events: int = 0, recorded_at: Optional[str] = None,
                  estimator: CostEstimator = usage_pricing_estimator, now: Optional[float] = None) -> dict:
         ended = now if now is not None else time.time()
         approvals = self.approval_events.items
         return {
             "schema": SCHEMA,
-            "record_id": uuid.uuid4().hex,
+            "record_id": self.record_id,
             "session_id": self.session_id,
             "task_id": safe_name(task_id),
             "turn_id": safe_name(turn_id),
@@ -354,7 +357,7 @@ class RunAccumulator:
             "model": self.model,
             "provenance": {"source": self.source, "plugin": PLUGIN_NAME, "plugin_version": PLUGIN_VERSION,
                            "started_at": utc_iso(self.started_at), "ended_at": utc_iso(ended),
-                           "recorded_at": utc_iso()},
+                           "recorded_at": recorded_at or utc_iso()},
             "outcome": {"status": run_outcome(completed=completed, failed=failed, interrupted=interrupted,
                                               api_ok=self.api_ok, api_errors=self.api_errors),
                         "exit_reason": safe_token(turn_exit_reason) if turn_exit_reason else None,
@@ -374,11 +377,12 @@ class RunAccumulator:
             "value": value_block(value_inputs),
             "buffer": {"dropped_events": (self.tool_events.dropped + self.approval_events.dropped
                                           + self.route_suggestions.dropped),
-                       "dropped_records": int(dropped_records)},
+                       "dropped_records": int(dropped_records),
+                       "unattributed_events": max(0, int(unattributed_events))},
         }
 
 
-def route_suggestion(route: Any, confidence: Any, source: Any) -> dict:
+def route_suggestion(route: Any, confidence: Any, source: Any, *, at: Optional[str] = None) -> dict:
     """Validate a provisional route suggestion into a log item. Pure: it creates nothing."""
     if route not in ROUTES:
         raise ValueError(f"route must be one of {sorted(ROUTES)}, got {route!r}")
@@ -389,5 +393,5 @@ def route_suggestion(route: Any, confidence: Any, source: Any) -> dict:
     if conf is not None and not 0.0 <= conf <= 1.0:
         conf = None
     return {"route": route, "confidence": conf, "source": safe_token(source, 48),
-            "provisional": True, "at": utc_iso()}
+            "provisional": True, "at": at or utc_iso()}
 

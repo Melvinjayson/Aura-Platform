@@ -132,12 +132,18 @@ export class ThreadsController {
       acc.addApiSuccess({
         model: outcome.model,
         provider: outcome.provider,
-        inputTokens: outcome.inputTokens,
-        outputTokens: outcome.outputTokens,
+        // Token counts are only worth recording when the provider reported both; a partial count
+        // would silently understate spend, so the canonical record marks the run incomplete instead.
+        usage:
+          outcome.inputTokens !== null && outcome.outputTokens !== null
+            ? { input_tokens: outcome.inputTokens, output_tokens: outcome.outputTokens }
+            : null,
       });
       const record = wrapRunEventEnvelope(
         acc.finalize({
-          status: outcome.status,
+          completed: outcome.status === 'completed',
+          failed: outcome.status === 'failed',
+          interrupted: outcome.status === 'partial',
           durationMs: outcome.durationMs,
           tenantId: scope.tenantId,
           workspaceId: scope.workspaceId,
@@ -155,7 +161,7 @@ export class ThreadsController {
       acc.addApiError();
       const record = wrapRunEventEnvelope(
         acc.finalize({
-          status: 'failed',
+          failed: true,
           durationMs: 0,
           tenantId: scope.tenantId,
           workspaceId: scope.workspaceId,

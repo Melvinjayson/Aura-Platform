@@ -67,10 +67,11 @@ This is a private preview, so a few enterprise features are intentionally not in
 - Single sign-on (OIDC/SSO), email verification, password reset and multi-factor authentication.
 - Immediate session revocation on password change (removing a membership already takes effect
   immediately).
-- The containerised deployment has been exercised through the same migrations and persistence
-  checks but not yet run on your infrastructure.
+- The containerised deployment has been built, migrated and exercised on a Docker runner in
+  continuous integration, but not yet on your infrastructure or with your data.
 - Paid model routing is fail-closed; the preview uses the labelled demo model route for conversation.
-- DataFoundry/Venus contract-parity testing and the external model benchmark are the next gates.
+- The external model benchmark is the next gate; DataFoundry/Venus contract parity is now covered by
+  a shared golden record that both runtimes assert against.
 
 We will agree the access model, data-residency region and identity provider with you before any
 external user is invited.
@@ -81,10 +82,17 @@ external user is invited.
 
 | Check | Result |
 |---|---|
-| Automated test suites | 62 tests passing across six packages |
+| Automated test suites | 67 tests passing across six packages |
 | Type checks | 8 of 8 packages clean |
 | Production builds | API and web console build successfully |
+| Full Docker Compose deployment | Built, migrated, restarted and verified on a Docker runner |
 | End-to-end preview smoke test | Passed against the compiled API |
+
+The Compose run uses PostgreSQL 17 with pgvector and the same forward-only migrations. It confirms
+the `migrate` job exits cleanly after applying both migrations, the API reports PostgreSQL storage
+and session auth, the finance brief/approval journey passes over HTTP, and the same brief, approval
+and valid chain are still readable after the API container is restarted. A second workspace receives
+“not found” throughout.
 
 The smoke test exercises the exact client journey and confirms:
 
@@ -120,11 +128,9 @@ production is a session secret of at least 32 characters plus a durable database
 ## 6. Next milestones
 
 1. Single sign-on and enterprise identity, plus session revocation.
-2. One containerised deployment on the target infrastructure, with restart persistence.
+2. One deployment on your infrastructure, with your data and residency requirements.
 3. Web end-to-end coverage of the sign-in → brief → approval journey.
-4. DataFoundry/Venus contract parity so both runtimes consume the same canonical evidence and
-   snapshot versions.
-5. The governed model benchmark, with residency-aware routing and recorded cost, latency and
+4. The governed model benchmark, with residency-aware routing and recorded cost, latency and
    quality results.
 
 ---
