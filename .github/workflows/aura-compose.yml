@@ -19,7 +19,10 @@ on:
       - 'apps/web/**'
       - 'packages/**'
       - 'deploy/modular-monolith/**'
+      - 'plugins/venus-evidence/**'
+      - 'packages/contracts/evidence/**'
       - 'scripts/aura-http-smoke.mjs'
+      - 'scripts/venus-evidence-parity.py'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -105,6 +108,10 @@ jobs:
             --phase pre \
             --state "$EVIDENCE_DIR/state.json" | tee "$EVIDENCE_DIR/pre.json"
 
+      - name: Cross-runtime evidence parity
+        run: |
+          python3 scripts/venus-evidence-parity.py | tee "$EVIDENCE_DIR/evidence-parity.json"
+
       - name: Restart the API and verify persistence
         run: |
           docker compose -f "$COMPOSE_FILE" restart api
@@ -145,6 +152,12 @@ jobs:
               echo "#### migrations"
               echo '```'
               cat "$EVIDENCE_DIR/migrate.log"
+              echo '```'
+            fi
+            if [ -f "$EVIDENCE_DIR/evidence-parity.json" ]; then
+              echo "#### venus.evidence.v1 parity"
+              echo '```json'
+              cat "$EVIDENCE_DIR/evidence-parity.json"
               echo '```'
             fi
             if [ -f "$EVIDENCE_DIR/compose-ps.txt" ]; then

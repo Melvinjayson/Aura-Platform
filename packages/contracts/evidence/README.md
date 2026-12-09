@@ -10,13 +10,20 @@ a provisional route suggestion, human-supplied value figures, and the resulting 
 
 It is produced by **both** implementations from the same event script:
 
-- Python: `plugins/venus-evidence/evidence.py` (the schema owner), asserted in
-  `tests/plugins/test_venus_evidence_parity.py`.
+- Python: `plugins/venus-evidence/evidence.py` (the schema owner), checked by
+  `scripts/venus-evidence-parity.py` (stdlib only) and by `tests/plugins/test_venus_evidence_parity.py`.
 - TypeScript: `@aura/domain` (`packages/domain/src/evidence/venus-evidence.ts`), asserted in
   `packages/domain/tests/venus-evidence-parity.test.ts`.
 
 A change to either producer that is not mirrored by the other fails that runtime's own suite. That
 is the parity gate: neither side can quietly fork `venus.evidence.v1` into its own dialect.
+
+Check both sides:
+
+```bash
+python3 scripts/venus-evidence-parity.py   # exits 1 and prints the drifting fields
+pnpm --filter @aura/domain test
+```
 
 Regenerate deliberately after an agreed schema change:
 
