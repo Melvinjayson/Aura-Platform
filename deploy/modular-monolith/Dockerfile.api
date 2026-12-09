@@ -1,7 +1,8 @@
 # Node 26 matches the repository engine floor (package.json engines.node >= 26); pnpm-workspace
 # has engineStrict, so an older base image fails the install instead of producing a partial tree.
+# Node 26 no longer bundles corepack, so pnpm is installed with the npm that ships in the image.
 FROM node:26-alpine AS base
-RUN corepack enable && corepack prepare pnpm@12.15.0 --activate
+RUN npm install --global pnpm@12.15.0 && pnpm --version
 WORKDIR /app
 
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
