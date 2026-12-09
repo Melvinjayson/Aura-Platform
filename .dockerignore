@@ -81,6 +81,8 @@ runtime/
 # web/package.json as a workspace:* dep — keep it in the build context.
 # apps/desktop is the Webapp renderer's build input (webapp_build stage); its
 # local build outputs stay out.
+# The Aura Compose images need apps/api and apps/web; they use the Dockerfile-specific
+# ignore files in deploy/modular-monolith/, which take precedence over this file.
 apps/
 !apps/shared/
 !apps/shared/**

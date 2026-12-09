@@ -1,0 +1,74 @@
+# Ignore rules for deploy/modular-monolith/Dockerfile.web only.
+#
+# Docker gives a Dockerfile-specific ignore file precedence over the context-root .dockerignore.
+# That matters here: the root file excludes all of apps/ for the Hermes image, while this build
+# needs apps/web and the @aura/contracts workspace it depends on.
+#
+# The image builds from source, so host build outputs are excluded and regenerated in-image.
+
+# VCS and CI
+.git
+.gitignore
+.github
+
+# Dependencies and build outputs (rebuilt inside the image)
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/*.tsbuildinfo
+**/coverage
+
+# Local config and secrets
+.env
+.env.*
+!.env.example
+
+# Everything the web image does not consume
+scripts
+docs
+website
+tests
+tests-js
+evals
+deploy
+docker
+nix
+packaging
+plugin-catalog
+plugins
+skills
+optional-skills
+optional-mcps
+providers
+gateway
+agent
+cron
+hermes_cli
+hermes_platform
+tui_gateway
+ui-tui
+web
+acp_adapter
+assets
+contributors
+locales
+native
+plans
+.plans
+.hermes
+.vscode
+.idea
+*.md
+!packages/**/README.md
+
+# Only the web app and the packages it imports are needed.
+apps/api
+apps/desktop
+apps/shared
+packages/agent-core
+packages/db
+packages/domain
+packages/infra
+packages/memory
+packages/semantic-core
