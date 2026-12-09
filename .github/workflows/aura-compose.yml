@@ -1,0 +1,172 @@
+name: Aura Compose verification
+
+# Runs the complete modular-monolith deployment the way a client environment will: PostgreSQL +
+# pgvector, forward-only migrations, API, worker and web, then restarts the API and proves the
+# authenticated brief and its approval chain survive. This exists because a developer host may not
+# have Docker; the runner does, and the evidence is published on the run's summary page.
+#
+# The stack uses the Compose defaults plus a test session secret and open first-run registration.
+# Neither is a production configuration; see deploy/modular-monolith/.env.example.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ts-modular-monolith-phase1
+    paths:
+      - '.github/workflows/aura-compose.yml'
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'deploy/modular-monolith/**'
+      - 'scripts/aura-http-smoke.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura-compose-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: Deploy, restart, verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: deploy/modular-monolith/docker-compose.yml
+      # Test-only values: the deployment still exercises the production code path (signed sessions,
+      # durable PostgreSQL), but these are not secrets for a real environment.
+      AURA_SESSION_SECRET: ci-compose-session-secret-0123456789abcdef
+      AURA_ALLOW_REGISTRATION: '1'
+      EVIDENCE_DIR: ${{ runner.temp }}/aura-evidence
+
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+
+      - name: Tool versions
+        run: |
+          docker version
+          docker compose version
+          node --version
+
+      - name: Build and start the full stack
+        run: |
+          mkdir -p "$EVIDENCE_DIR"
+          docker compose -f "$COMPOSE_FILE" up -d --build
+
+      - name: Wait for API and web
+        run: |
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:4000/v1/health >/dev/null; then break; fi
+            sleep 5
+            if [ "$attempt" = 120 ]; then
+              docker compose -f "$COMPOSE_FILE" ps
+              docker compose -f "$COMPOSE_FILE" logs --no-color
+              exit 1
+            fi
+          done
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 5
+            if [ "$attempt" = 120 ]; then
+              docker compose -f "$COMPOSE_FILE" logs --no-color web
+              exit 1
+            fi
+          done
+
+      - name: Record deployment state and migrations
+        run: |
+          docker compose -f "$COMPOSE_FILE" ps | tee "$EVIDENCE_DIR/compose-ps.txt"
+          docker compose -f "$COMPOSE_FILE" images | tee "$EVIDENCE_DIR/compose-images.txt"
+          docker compose -f "$COMPOSE_FILE" logs --no-color migrate | tee "$EVIDENCE_DIR/migrate.log"
+          curl -fsS http://127.0.0.1:4000/v1/health | tee "$EVIDENCE_DIR/health.json"
+
+          # Every long-running service must be up; the one-shot migration job must have exited 0.
+          running="$(docker compose -f "$COMPOSE_FILE" ps --status running --services)"
+          echo "$running" | tee "$EVIDENCE_DIR/running-services.txt"
+          for service in postgres api worker web; do
+            grep -qx "$service" <<<"$running" || {
+              echo "service $service is not running"
+              exit 1
+            }
+          done
+          migrate_id="$(docker compose -f "$COMPOSE_FILE" ps -a -q migrate)"
+          test -n "$migrate_id"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$migrate_id")" = "0"
+
+      - name: Verify authenticated finance flow
+        run: |
+          node scripts/aura-http-smoke.mjs \
+            --base-url http://127.0.0.1:4000 \
+            --phase pre \
+            --state "$EVIDENCE_DIR/state.json" | tee "$EVIDENCE_DIR/pre.json"
+
+      - name: Restart the API and verify persistence
+        run: |
+          docker compose -f "$COMPOSE_FILE" restart api
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4000/v1/health >/dev/null; then break; fi
+            sleep 2
+            if [ "$attempt" = 60 ]; then
+              docker compose -f "$COMPOSE_FILE" logs --no-color api
+              exit 1
+            fi
+          done
+          node scripts/aura-http-smoke.mjs \
+            --base-url http://127.0.0.1:4000 \
+            --phase post \
+            --state "$EVIDENCE_DIR/state.json" | tee "$EVIDENCE_DIR/post.json"
+
+      - name: Publish evidence
+        if: always()
+        run: |
+          {
+            echo "### Aura Compose verification"
+            echo
+            echo "Commit: \`${{ github.sha }}\`"
+            echo
+            if [ -f "$EVIDENCE_DIR/health.json" ]; then
+              echo "Health: \`$(cat "$EVIDENCE_DIR/health.json")\`"
+              echo
+            fi
+            for phase in pre post; do
+              if [ -f "$EVIDENCE_DIR/$phase.json" ]; then
+                echo "#### $phase"
+                echo '```json'
+                cat "$EVIDENCE_DIR/$phase.json"
+                echo '```'
+              fi
+            done
+            if [ -f "$EVIDENCE_DIR/migrate.log" ]; then
+              echo "#### migrations"
+              echo '```'
+              cat "$EVIDENCE_DIR/migrate.log"
+              echo '```'
+            fi
+            if [ -f "$EVIDENCE_DIR/compose-ps.txt" ]; then
+              echo "#### services"
+              echo '```'
+              cat "$EVIDENCE_DIR/compose-ps.txt"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose -f "$COMPOSE_FILE" logs --no-color | tee "$EVIDENCE_DIR/compose.log"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: aura-compose-evidence
+          path: ${{ runner.temp }}/aura-evidence
+          if-no-files-found: warn
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f "$COMPOSE_FILE" down -v --remove-orphans
