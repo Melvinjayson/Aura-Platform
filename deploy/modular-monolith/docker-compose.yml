@@ -45,6 +45,9 @@ services:
       AURA_ALLOW_REGISTRATION: ${AURA_ALLOW_REGISTRATION:-}
       AURA_ORCHESTRATION_ENGINE: mastra
       AURA_TEST_MODEL_ROUTE: "1"
+      # The console is served on :3000 and calls the API on :4000, so the browser needs an explicit
+      # allowlist. Both loopback spellings are here because a runner and a person may use either.
+      AURA_CORS_ORIGINS: ${AURA_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       VENUS_EVIDENCE_ENV: local
       # Set these to route real traffic through the governed OpenAI-compatible executor.
       # AURA_MODEL_BASE_URL: https://openrouter.ai/api/v1

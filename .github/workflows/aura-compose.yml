@@ -22,6 +22,7 @@ on:
       - 'plugins/venus-evidence/**'
       - 'packages/contracts/evidence/**'
       - 'scripts/aura-http-smoke.mjs'
+      - 'scripts/aura-browser-smoke.mjs'
       - 'scripts/venus-evidence-parity.py'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -115,6 +116,29 @@ jobs:
           python3 scripts/venus-evidence-parity.py > "$EVIDENCE_DIR/evidence-parity.json"
           cat "$EVIDENCE_DIR/evidence-parity.json"
 
+      - name: Install browser tooling
+        run: |
+          # Test tooling stays outside the workspace: this repository installs with pnpm, enforces a
+          # 14-day minimum release age and fails unreviewed dependency build scripts, so a scratch
+          # npm project keeps Playwright out of the shipped dependency graph.
+          mkdir -p "$RUNNER_TEMP/browser-tools"
+          cd "$RUNNER_TEMP/browser-tools"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1
+          ./node_modules/.bin/playwright --version | tee "$EVIDENCE_DIR/playwright-version.txt"
+          ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Verify the finance flow in the browser
+        run: |
+          cp scripts/aura-browser-smoke.mjs "$RUNNER_TEMP/browser-tools/"
+          cd "$RUNNER_TEMP/browser-tools"
+          # Redirect, don't pipe: a `| tee` pipeline would report tee's status instead of the check's.
+          node aura-browser-smoke.mjs \
+            --web-url http://localhost:3000 \
+            --api-url http://localhost:4000 \
+            --screenshot-dir "$EVIDENCE_DIR" > "$EVIDENCE_DIR/browser.json"
+          cat "$EVIDENCE_DIR/browser.json"
+
       - name: Restart the API and verify persistence
         run: |
           docker compose -f "$COMPOSE_FILE" restart api
@@ -161,6 +185,12 @@ jobs:
               echo "#### venus.evidence.v1 parity"
               echo '```json'
               cat "$EVIDENCE_DIR/evidence-parity.json"
+              echo '```'
+            fi
+            if [ -f "$EVIDENCE_DIR/browser.json" ]; then
+              echo "#### browser journey"
+              echo '```json'
+              cat "$EVIDENCE_DIR/browser.json"
               echo '```'
             fi
             if [ -f "$EVIDENCE_DIR/compose-ps.txt" ]; then
