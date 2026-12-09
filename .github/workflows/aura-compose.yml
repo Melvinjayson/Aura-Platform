@@ -110,7 +110,10 @@ jobs:
 
       - name: Cross-runtime evidence parity
         run: |
-          python3 scripts/venus-evidence-parity.py | tee "$EVIDENCE_DIR/evidence-parity.json"
+          # Redirect, don't pipe: a `| tee` pipeline reports tee's status and would hide a
+          # producer drift, which is exactly the failure this gate exists to catch.
+          python3 scripts/venus-evidence-parity.py > "$EVIDENCE_DIR/evidence-parity.json"
+          cat "$EVIDENCE_DIR/evidence-parity.json"
 
       - name: Restart the API and verify persistence
         run: |
