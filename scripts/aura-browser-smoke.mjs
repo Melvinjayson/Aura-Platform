@@ -129,6 +129,15 @@ async function verifyAfterReload(page) {
   return entries.count();
 }
 
+// The console and the runner may spell loopback differently (`localhost` in the compiled API base,
+// `127.0.0.1` in a runner flag). Any other origin difference is still a genuine mismatch.
+function normalizeOrigin(origin) {
+  const url = new URL(origin);
+  const loopback = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  return `${loopback.has(url.hostname) ? 'loopback' : url.hostname.toLowerCase()}:${port}`;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const summary = {
@@ -152,8 +161,27 @@ async function main() {
     page = await context.newPage();
     page.on('pageerror', (error) => summary.pageErrors.push(error.message));
 
+    // The console's API base is compiled in (`NEXT_PUBLIC_AURA_API_URL`), so `--api-url` cannot
+    // redirect it at runtime. Record where the page really sends its calls: a mismatch against the
+    // URL that was asked for is a build/deploy error, not a flaky test.
+    const calledOrigins = new Set();
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/v1/')) calledOrigins.add(url.origin);
+    });
+
     const email = `preview-e2e-${Date.now().toString(36)}@aura.example`;
     summary.checks.registered = await signUp(page, args.webUrl, email);
+
+    const expectedOrigin = normalizeOrigin(args.apiUrl);
+    const called = [...calledOrigins].map(normalizeOrigin);
+    assert(calledOrigins.size > 0, 'the console called the API at all');
+    assert(
+      called.length === 1 && called[0] === expectedOrigin,
+      `the console calls ${[...calledOrigins].join(', ')} but --api-url is ${args.apiUrl}; ` +
+        `rebuild it with NEXT_PUBLIC_AURA_API_URL=${args.apiUrl}`,
+    );
+    summary.calledApiOrigins = [...calledOrigins];
     summary.operator = { email: process.env.AURA_E2E_EMAIL ?? email };
 
     // The header prints "{email} · {tenant}/{workspace} · {role}": the scope came from the
