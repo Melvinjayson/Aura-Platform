@@ -34,6 +34,11 @@ def load_evidence():
     """Load the pure producer by path: no plugin package import, no hooks, no storage."""
     spec = importlib.util.spec_from_file_location("venus_evidence_parity", PLUGIN_DIR / "evidence.py")
     module = importlib.util.module_from_spec(spec)
+    # The module must exist in `sys.modules` while it executes: evidence.py uses
+    # `from __future__ import annotations` plus `@dataclass`, and dataclasses resolves those string
+    # annotations through `sys.modules[cls.__module__]`. Without this, Python 3.14 raises
+    # AttributeError on None.__dict__ while decorating the first dataclass.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

@@ -9,8 +9,11 @@
 //     --api-url http://localhost:4000 --screenshot-dir ./aura-evidence
 //
 // Requires `playwright` resolvable from the working directory (CI installs it as test tooling) and
-// a Chromium build (`npx playwright install chromium`). Registration must be open on the target
-// deployment, or pass AURA_E2E_EMAIL / AURA_E2E_PASSWORD for an existing operator.
+// a Chromium build (`npx playwright install chromium`). On a host that already has Chrome, pass
+// `--channel chrome` instead of downloading a browser.
+//
+// Registration must be open on the target deployment, or pass AURA_E2E_EMAIL / AURA_E2E_PASSWORD for
+// an existing operator.
 //
 // Prints a JSON summary and exits non-zero on the first failed assertion.
 
@@ -26,6 +29,7 @@ function parseArgs(argv) {
     webUrl: 'http://localhost:3000',
     apiUrl: 'http://localhost:4000',
     screenshotDir: '',
+    channel: '',
   };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
@@ -33,6 +37,7 @@ function parseArgs(argv) {
     if (flag === '--web-url') args.webUrl = value;
     else if (flag === '--api-url') args.apiUrl = value;
     else if (flag === '--screenshot-dir') args.screenshotDir = value;
+    else if (flag === '--channel') args.channel = value;
     else throw new Error(`unknown argument ${flag}`);
   }
   return {
@@ -55,7 +60,9 @@ async function waitForText(page, text) {
 // The console is a single client component, so every step is a real fetch from the page to the API
 // followed by React state: waiting on the rendered outcome is what makes this end-to-end rather
 // than another API test.
-async function signUp(page, email) {
+async function signUp(page, webUrl, email) {
+  const response = await page.goto(webUrl, { waitUntil: 'domcontentloaded' });
+  assert(response !== null && response.status() < 400, `the console loads (${response?.status()})`);
   await waitForText(page, 'Aura Platform · Private preview');
 
   const createFirst = page.getByRole('button', { name: 'Create the first account' });
@@ -137,13 +144,16 @@ async function main() {
   try {
     if (args.screenshotDir) await mkdir(args.screenshotDir, { recursive: true });
 
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({
+      headless: true,
+      ...(args.channel ? { channel: args.channel } : {}),
+    });
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
     page = await context.newPage();
     page.on('pageerror', (error) => summary.pageErrors.push(error.message));
 
     const email = `preview-e2e-${Date.now().toString(36)}@aura.example`;
-    summary.checks.registered = await signUp(page, email);
+    summary.checks.registered = await signUp(page, args.webUrl, email);
     summary.operator = { email: process.env.AURA_E2E_EMAIL ?? email };
 
     // The header prints "{email} · {tenant}/{workspace} · {role}": the scope came from the

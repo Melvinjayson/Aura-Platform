@@ -38,6 +38,9 @@ def test_python_producer_matches_the_shared_golden_record():
 def test_record_counts_unattributed_inputs_in_the_persisted_buffer():
     spec = importlib.util.spec_from_file_location("venus_evidence_parity_buffer", PLUGIN_DIR / "evidence.py")
     ev = importlib.util.module_from_spec(spec)
+    # dataclasses resolves `from __future__ import annotations` strings via sys.modules, so the
+    # module has to be registered while it executes.
+    sys.modules[spec.name] = ev
     spec.loader.exec_module(ev)
     run = ev.RunAccumulator("sess-parity-attribution", now=STARTED, record_id=RECORD_ID)
     record = run.finalize(completed=True, unattributed_events=2, now=ENDED, recorded_at=RECORDED_AT)
