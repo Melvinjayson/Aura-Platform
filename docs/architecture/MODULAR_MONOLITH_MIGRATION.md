@@ -30,9 +30,10 @@ Traffic and capabilities move only when **every gate** for a phase is green:
 - [x] **Tenant Isolation**: `TenantScopeGuard` + `assertTenantScope()` + Drizzle `(tenantId, workspaceId)` predicates block cross-tenant reads/writes; cross-tenant reads return `404` rather than leaking existence through a `500`.
 - [x] **Production build path**: package `exports` resolve to `dist` (source only under the `development` condition), `pnpm --filter "@aura/api..." run build` builds in dependency order, and the built `dist/main.js` boots.
 - [x] **Database bootstrap**: forward-only checksummed migrations in `packages/db/migrations/`, a one-shot `migrate` Compose service, and optional `AURA_AUTO_MIGRATE=1` boot migration.
-- [x] **Demo auth**: `AURA_API_TOKEN` bearer auth plus mandatory scope headers, with a production boot refusal when no token is configured.
+- [x] **Identity and tenancy**: password accounts with scrypt hashes and HMAC-signed sessions; `tenant_memberships` is the only scope authority, `x-aura-*` headers are ignored in session mode, and cross-tenant reads are `404`. Shared-token/header modes remain for local demos only; `NODE_ENV=production` refuses to boot without a session secret and a durable database.
 - [x] **Finance wedge**: deterministic money/CSV/reconciliation/forecast/brief engine in `packages/domain/src/finance/`, exposed at `POST /v1/finance/reconcile`, with row-level provenance.
 - [x] **Evidence UI**: web console covers chat, finance brief, evidence list, value amendment and sign-off.
+- [x] **Deployed console journey**: `scripts/aura-browser-smoke.mjs` signs up, persists a brief, approves it and re-verifies the chain after reload in the Compose deployment; the web image copies `.next/static` into the standalone bundle so the console hydrates. `scripts/aura-local-stack.mjs` runs the same journey plus restart persistence on a Docker-less host.
 
 ### Gate 2 — Private Preview Shadow & Dual-Run Verification
 - [ ] Run `MastraRuntimeAdapter` alongside `HermesBridgeRuntimeAdapter` on private preview (`docker-compose.yml` + Postgres `pgvector`).

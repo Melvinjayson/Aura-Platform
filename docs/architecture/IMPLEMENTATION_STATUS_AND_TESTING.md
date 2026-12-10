@@ -334,11 +334,12 @@ These are known gaps, not accidental omissions. Each is written down so the next
 | Paid-tier budget authorization | Any paid tier throws `budget_unavailable`; demo/tests use `tier: 'test'` | Make route resolution async or reserve before dispatch; wire `DrizzleSpendRepository` (`reserveWithinCaps`/`settle`) and pass estimated cost from the price catalogue |
 | Hermes bridge | Adapter exists but Python gateway lacks `/v1/aura/turn` and `/v1/aura/approval`; adapter is opt-in via `HERMES_GATEWAY_URL` | Implement the two gateway endpoints with matching request/response envelopes, then add an adapter contract test |
 | Memory retrieval | `memory_chunks` table + HNSW index exist; no repository or retrieval path uses them | Add embedding writer/reader, tenant-scoped ANN query, and retrieval tests |
-| Docker Compose path | Verified on a Docker-capable CI runner (`.github/workflows/aura-compose.yml`): images build, `migrate` applies `0000_init` + `0001_identity_and_finance` to pgvector/PostgreSQL 17, API + worker + web run, the authenticated brief flow and approval chain pass, the API restart keeps brief/approvals/chain, and a second tenant gets `404`. Local Windows host has no Docker/WSL, so routine local runs still use PGlite | Keep the job on every change under `apps/`, `packages/`, `deploy/`; add image scanning and a volume-loss drill before production |
+| Docker Compose path | Verified on a Docker-capable CI runner (`.github/workflows/aura-compose.yml`): images build, `migrate` applies `0000_init` + `0001_identity_and_finance` to pgvector/PostgreSQL 17, API + worker + web run, the authenticated brief flow and approval chain pass, the browser journey passes in the deployed console, the API restart keeps brief/approvals/chain, and a second tenant gets `404`. The web image copies `.next/static` into the standalone bundle (Next omits it), without which the console renders but never hydrates. Local Windows host has no Docker/WSL, so routine local runs use `scripts/aura-local-stack.mjs` | Keep the job on every change under `apps/`, `packages/`, `deploy/`; add image scanning and a volume-loss drill before production |
+| Durable job execution | `PgBossQueueAdapter` publishes and schedules on PostgreSQL, but there is no consumer, idempotency key or job record, so nothing yet proves at-most-once execution or crash recovery | Add a job record + handler registry, execute through pg-boss keyed by an idempotency key, and prove recovery by killing a worker mid-job in the Compose job |
 | External identity provider | Passwords and memberships are local; no OIDC/SSO, email verification, password reset or MFA | Add OIDC when a provider/tenant directory exists; keep the membership lookup as the scope authority |
 | Session revocation | Stateless HMAC sessions: deleting a membership invalidates access immediately, but a password change does not revoke issued tokens | Add a session version/`iat` cutoff per user and rotate the secret |
 | Browser token storage | The console keeps the bearer token in `localStorage`; API CORS is allowlisted via `AURA_CORS_ORIGINS` when set | Serve web and API on one origin with an httpOnly, SameSite cookie when moving beyond the preview |
-| Web automated tests | Page typechecks; no Playwright/RTL coverage | Add one E2E: sign in → create thread → stream → load run → sign off → persist/approve brief |
+| Browser journey coverage | `scripts/aura-browser-smoke.mjs` drives the deployed console: sign up, compute and persist a brief, approve it, reload, and confirm the chain still verifies. It runs in the Compose job and locally. The conversation stream and Venus run sign-off are not covered because the CI stack has no model provider | Cover the conversation and sign-off paths once a governed model route is available in CI |
 | DataFoundry/Venus contract parity | Semantic contracts are byte-pinned and the snapshot version is cross-checked (`registry.json` = `fixture.json` = `upstream.json`); `venus.evidence.v1` is a single canonical shape asserted by both runtimes against one golden record. No live DataFoundry service is reachable from this environment | When a DataFoundry instance is available, add the same golden-record check against its `/v1/context/query` response so the pin covers served snapshots, not only vendored bytes |
 | Ergo/AgentCore benchmark | Harness and price catalogue exist; no live Bedrock key supplied | Run the identical 30-task set against incumbents; keep results in the assessment doc |
 
@@ -370,9 +371,16 @@ apps/api/vitest.config.ts
 
 apps/web/src/app/page.tsx
 
-deploy/modular-monolith/{docker-compose.yml,.env.example}
+deploy/modular-monolith/{docker-compose.yml,.env.example,Dockerfile.api,Dockerfile.web}
 
-scripts/aura-preview-smoke.mjs
+packages/contracts/evidence/{README.md,venus-evidence.v1.json}
+packages/domain/src/evidence/venus-evidence.ts
+packages/domain/tests/venus-evidence-parity.test.ts
+scripts/{aura-preview-smoke,aura-http-smoke,aura-browser-smoke,aura-local-stack}.mjs
+scripts/venus-evidence-parity.py
+tests/plugins/test_venus_evidence_parity.py
+
+.github/workflows/aura-compose.yml
 
 packages/*/package.json, packages/*/tsconfig.json, apps/api/tsconfig.json
 .gitignore, pnpm-lock.yaml, pnpm-workspace.yaml
@@ -393,25 +401,34 @@ pnpm -C packages/infra run typecheck && pnpm -C apps/web run typecheck
 
 Expected: 67 tests pass, 8/8 typechecks clean, build exits 0.
 
-Then exercise the compiled server end to end (embedded PostgreSQL, no Docker):
+Then exercise the compiled API and the built console end to end (embedded PostgreSQL, no Docker):
 
 ```bash
 pnpm --filter "@aura/api..." run build
-node scripts/aura-preview-smoke.mjs
+pnpm --filter @aura/web... run build
+node scripts/aura-preview-smoke.mjs     # API only, no web build needed
+node scripts/aura-local-stack.mjs       # API + console, restart persistence; add --channel chrome
+                                        # to reuse an installed browser, or install Playwright first
 ```
 
-Expected: exit 0 and a JSON summary with `anonymousWithSpoofedHeaders: 401`,
+`aura-preview-smoke` is expected to exit 0 with `anonymousWithSpoofedHeaders: 401`,
 `spoofedHeaderScope` equal to the registered tenant, `replayCreated: false`,
 `approval.chainValid: true`, `afterRestart.briefFound: true`, and `crossTenantRead: 404`.
+
+`aura-local-stack` additionally drives the console: sign up, compute and persist a brief, approve it,
+reload, and confirm the chain still verifies — then restarts the API and re-checks persistence.
 
 For the containerised path, run the verification job that a Docker-capable machine or CI executes:
 
 ```bash
 docker compose -f deploy/modular-monolith/docker-compose.yml up -d --build
 node scripts/aura-http-smoke.mjs --phase pre  --state state.json
+python3 scripts/venus-evidence-parity.py
+node scripts/aura-browser-smoke.mjs --web-url http://localhost:3000 --api-url http://localhost:4000
 docker compose -f deploy/modular-monolith/docker-compose.yml restart api
 node scripts/aura-http-smoke.mjs --phase post --state state.json
 ```
 
 `.github/workflows/aura-compose.yml` runs exactly this sequence, asserts `storage: postgres`, checks
-the one-shot `migrate` container exited 0, and publishes the JSON evidence on the run summary.
+the one-shot `migrate` container exited 0, and publishes the JSON evidence and console screenshots on
+the run summary.

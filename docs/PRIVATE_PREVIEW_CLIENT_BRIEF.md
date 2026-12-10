@@ -86,6 +86,7 @@ external user is invited.
 | Type checks | 8 of 8 packages clean |
 | Production builds | API and web console build successfully |
 | Full Docker Compose deployment | Built, migrated, restarted and verified on a Docker runner |
+| Browser journey | Passed in the deployed console: sign up → persist brief → approve → reload |
 | End-to-end preview smoke test | Passed against the compiled API |
 
 The Compose run uses PostgreSQL 17 with pgvector and the same forward-only migrations. It confirms
@@ -93,6 +94,10 @@ the `migrate` job exits cleanly after applying both migrations, the API reports 
 and session auth, the finance brief/approval journey passes over HTTP, and the same brief, approval
 and valid chain are still readable after the API container is restarted. A second workspace receives
 “not found” throughout.
+
+The browser journey runs against the deployed console, not the API directly: it creates an account,
+computes and persists a brief from the sample statements, approves it, reloads the page, and checks
+that the approval and a verified chain are still shown. Screenshots are kept with the evidence.
 
 The smoke test exercises the exact client journey and confirms:
 
@@ -112,13 +117,16 @@ one exists), then use the pre-filled sample CSVs and select **Compute & persist 
 
 **Self-hosted / technical contact:** the preview runs either with Docker Compose (PostgreSQL +
 pgvector) or, on a machine without Docker, with an embedded PostgreSQL engine that executes the same
-migration files. The repository includes a one-command smoke test that starts the compiled API,
-runs the full journey, restarts the process and verifies persistence:
+migration files. One command builds the stack up locally, drives the console and the API, restarts
+the API and verifies persistence:
 
 ```bash
 pnpm --filter "@aura/api..." run build
-node scripts/aura-preview-smoke.mjs
+pnpm --filter @aura/web... run build
+node scripts/aura-local-stack.mjs
 ```
+
+API-only smoke (no web build needed): `node scripts/aura-preview-smoke.mjs`.
 
 Configuration is documented in `deploy/modular-monolith/.env.example`. The only required setting in
 production is a session secret of at least 32 characters plus a durable database location.
@@ -129,7 +137,7 @@ production is a session secret of at least 32 characters plus a durable database
 
 1. Single sign-on and enterprise identity, plus session revocation.
 2. One deployment on your infrastructure, with your data and residency requirements.
-3. Web end-to-end coverage of the sign-in → brief → approval journey.
+3. Durable background jobs with recovery and at-most-once execution (scheduled briefs).
 4. The governed model benchmark, with residency-aware routing and recorded cost, latency and
    quality results.
 
